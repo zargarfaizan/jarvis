@@ -1,0 +1,45 @@
+# Sandbox image for Jarvis scanners. Build with: jarvis setup
+#
+# Everything a scan needs is baked in at build time, so static analysis
+# can run with networking disabled.
+
+FROM python:3.12-slim
+
+ARG OSV_SCANNER_VERSION=2.0.0
+ARG TARGETARCH=amd64
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    SEMGREP_SEND_METRICS=off \
+    SEMGREP_ENABLE_VERSION_CHECK=0
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+
+# Static analysers
+RUN pip install "semgrep>=1.90,<2" "bandit>=1.7,<2" "flawfinder>=2.0,<3"
+
+# Dependency auditor (the only scanner that uses the network at scan time)
+RUN curl -fsSL -o /usr/local/bin/osv-scanner \
+      "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_${TARGETARCH}" \
+ && chmod 0755 /usr/local/bin/osv-scanner
+
+# Community semgrep rules, stored locally so semgrep never fetches rules
+# at scan time. Only security rules (YAML) for supported languages are
+# kept; style and best-practice rules are dropped as noise.
+RUN git clone --depth 1 https://github.com/semgrep/semgrep-rules /tmp/rules \
+ && mkdir /rules \
+ && for d in python javascript typescript go rust java kotlin ruby php c csharp; do \
+      [ -d "/tmp/rules/$d" ] && cp -r "/tmp/rules/$d" "/rules/$d"; \
+    done \
+ && find /rules -type f ! -name '*.yaml' ! -name '*.yml' -delete \
+ && find /rules -name '*.test.yaml' -delete \
+ && find /rules -type f -exec grep -L 'category: security' {} + | xargs -r rm -f \
+ && rm -rf /tmp/rules \
+ && chmod -R a+rX /rules \
+ && apt-get purge -y git curl && apt-get autoremove -y
+
+RUN useradd --create-home --uid 10001 scanner
+USER scanner
+WORKDIR /src

@@ -1,0 +1,22 @@
+# Copy to jarvis.toml to change settings. Defaults are the strict choices.
+
+# Where per-target folders are created.
+workdir = "work"
+
+[scope]
+# Refuse repos without a SECURITY.md (repo or org-wide). Turning this off
+# means you must confirm scope and a reporting channel yourself.
+require_security_policy = true
+allow_archived = false
+allow_forks = false
+# Repos you know are out of scope, or whose maintainers asked not to be scanned.
+denylist = [
+  # "owner/repo",
+]
+
+[sandbox]
+runtime = "auto"            # auto, docker or podman (there is no host mode)
+image = "jarvis-scanner:latest"
+memory = "4g"
+cpus = "2"
+timeout_seconds = 1800      # per scanner

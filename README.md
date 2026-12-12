@@ -1,0 +1,132 @@
+# Jarvis
+
+Scope-checked, sandboxed vulnerability research for public open-source
+projects, built for coordinated disclosure.
+
+Jarvis finds projects that regularly publish security advisories, checks
+that a project is in scope before touching it, and runs static analysis
+and dependency audits inside a locked-down container. Each target gets a
+`notes.md` with the findings, the project's security policy, and where to
+report.
+
+> Jarvis finds leads, not vulnerabilities. Every finding needs a human to
+> confirm it is real, reachable and not already reported before anything
+> is sent to a maintainer.
+
+## What makes it different
+
+**Scope is enforced in code, not left to good intentions.** `jarvis scan`
+refuses a repository unless it is:
+
+- public, not archived, not disabled and not a fork (scan the upstream);
+- not on your denylist;
+- covered by a security policy (`SECURITY.md` in the repo, in `.github/`
+  or `docs/`, or the org-wide policy in `<owner>/.github`).
+
+The result, including the reporting channel (GitHub private vulnerability
+reporting when enabled, otherwise the policy), is saved to `scope.json`
+before any code is cloned.
+
+**Scanners never run on your machine.** Every scanner runs in a Docker or
+Podman container with:
+
+| Protection | Setting |
+|:--|:--|
+| Network | none for static analysis |
+| Source code | mounted read-only |
+| Container filesystem | read-only, with a small `/tmp` |
+| Linux capabilities | all dropped, no privilege escalation |
+| Resources | memory, CPU and process limits |
+| User | your own UID, never root |
+
+If no container runtime is available, Jarvis stops. There is no "run on
+the host" fallback.
+
+The one exception to "no network" is the dependency audit (osv-scanner),
+which looks up lockfile versions in the OSV database. It still gets the
+read-only source and every other restriction, and it never installs
+packages or runs project code.
+
+**Cloning is hardened too:** shallow, single branch, no submodules, Git
+hooks and LFS downloads turned off.
+
+**Less noise.** Only security rules are used, and tests, examples, docs
+and vendored code are skipped. On Flask, this cut 1,111 raw findings to 11.
+
+## Language coverage
+
+| Language | Static analysis | Dependencies |
+|:--|:--|:--|
+| Python | semgrep, bandit | osv-scanner |
+| JavaScript / TypeScript | semgrep | osv-scanner |
+| Go | semgrep | osv-scanner |
+| Rust | semgrep | osv-scanner |
+| Java / Kotlin | semgrep | osv-scanner |
+| Ruby, PHP, C# | semgrep | osv-scanner |
+| C / C++ | semgrep, flawfinder | |
+
+Semgrep uses the community rules baked into the image at build time, so it
+never downloads rules or sends metrics during a scan.
+
+## Install
+
+Requires Python 3.11+, Git, and Docker or Podman.
+
+```bash
+git clone <this repo> && cd jarvis
+pip install -e .
+jarvis setup            # builds the jarvis-scanner image (one time)
+```
+
+Set a GitHub token to raise the API limit from 60 to 5,000 requests an
+hour. A fine-grained token with no extra permissions is enough.
+
+```bash
+export GITHUB_TOKEN=github_pat_...   # or: gh auth login
+```
+
+## Usage
+
+```bash
+# 1. Find projects with frequent advisories in the past year
+jarvis discover --days 365 --min 3 -o targets.csv
+
+# 2. Check scope (several at once is fine)
+jarvis check pallets/flask owner/other-repo
+
+# 3. Scan one in-scope project
+jarvis scan pallets/flask
+#   -> work/pallets__flask/notes.md
+
+# 4. When you're done, delete the clone and raw output (notes are kept)
+jarvis clean pallets/flask
+```
+
+Exit codes: `0` success, `2` error, `3` out of scope.
+
+## Configuration
+
+Optional. Copy `jarvis.example.toml` to `jarvis.toml`. The defaults are
+the strict ones, so any loosening is written down where you can see it.
+
+## Rules of engagement
+
+- Scan only public open-source code, within the project's published scope.
+- Never test against systems you don't own. Reproduce bugs in a
+  disposable container or VM.
+- Check the project's past advisories, NVD and changelog before reporting.
+- Report through the project's documented channel. No public 0-days.
+- Scanner output is never a report by itself.
+
+## Roadmap
+
+- Automatic dedup against past advisories
+- Variant hunting: turn past fix commits into semgrep rules
+- Report tracking with follow-up reminders and advisory drafts
+- CodeQL support
+
+## License
+
+MIT. The bundled semgrep community rules are under the
+[Semgrep Rules License](https://semgrep.dev/legal/rules-license), which
+allows this kind of use but not reselling them as a service.

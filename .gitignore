@@ -1,0 +1,12 @@
+# Research data stays local: never commit targets, scans or reports.
+work/
+targets*.csv
+submissions/
+jarvis.toml
+
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
