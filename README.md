@@ -87,6 +87,9 @@ export GITHUB_TOKEN=github_pat_...   # or: gh auth login
 
 ## Usage
 
+For a full walkthrough with example output and a worked triage example,
+see **[GUIDE.md](GUIDE.md)**.
+
 ```bash
 # 1. Find projects with frequent advisories in the past year
 jarvis discover --days 365 --min 3 -o targets.csv
