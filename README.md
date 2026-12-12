@@ -105,7 +105,44 @@ jarvis scan pallets/flask
 jarvis clean pallets/flask
 ```
 
-Exit codes: `0` success, `2` error, `3` out of scope.
+Exit codes: `0` success, `2` error, `3` out of scope, `4` audit gate failed.
+
+## Auditing your own code (CI gate)
+
+`jarvis audit` runs the same sandboxed scanners over a local checkout of
+**code you own**, so you can test every change before it merges. It skips
+the GitHub scope check (there is no third party to disclose to) and never
+clones or fetches anything. Everything else is unchanged: the container,
+the read-only mount, and network access for the dependency audit only.
+
+```bash
+# Scan the current folder; fail if anything HIGH or worse is found
+jarvis audit .
+
+# In a pull request: scan the whole tree, but only report findings in
+# files this branch changed, and write SARIF for GitHub code scanning
+jarvis audit . --changed-since origin/main --fail-on high --sarif jarvis.sarif
+#   -> .jarvis/report.md
+```
+
+| Option | Meaning |
+|:--|:--|
+| `--changed-since REF` | Report only files changed since the merge base with `REF`. A dependency finding counts when its lockfile changed. |
+| `--fail-on LEVEL` | `critical`, `high` (default), `medium`, `low` or `none` (report only). |
+| `--sarif FILE` | Also write findings as SARIF 2.1.0. |
+| `-o DIR` | Where raw output and `report.md` go (default `.jarvis/`, skipped by the scanners). |
+| `--strict` | Exit `2` if any scanner fails or times out, instead of only warning. |
+
+A ready-to-copy GitHub Actions workflow is in
+[docs/ci/jarvis-audit.yml](docs/ci/jarvis-audit.yml). It fails pull
+requests on new HIGH findings and uploads everything to the repository's
+Security tab.
+
+To accept a false positive, suppress it in the code with a reason
+(`# nosemgrep: rule-id`, `# nosec B602`) so the decision is reviewed with
+the change. Scanners catch known patterns and vulnerable dependencies;
+they do not find logic bugs such as broken authorization, so keep code
+review in the loop.
 
 ## Configuration
 
@@ -115,6 +152,7 @@ the strict ones, so any loosening is written down where you can see it.
 ## Rules of engagement
 
 - Scan only public open-source code, within the project's published scope.
+- Use `jarvis audit` only on code you own or are authorized to test.
 - Never test against systems you don't own. Reproduce bugs in a
   disposable container or VM.
 - Check the project's past advisories, NVD and changelog before reporting.

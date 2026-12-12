@@ -57,21 +57,34 @@ def scan(repo: str, settings: Settings, gh: GitHub, log=print) -> ScanReport:
     clone_dir = tdir / "clone"
     workspace.clone(repo, clone_dir)
 
-    langs, lockfiles = scanners.detect(clone_dir)
+    report = run_scanners(repo, clone_dir, tdir / "scans", settings,
+                          runtime, log)
+    log("[4/4] writing notes.md")
+    write_notes(tdir / "notes.md", report, result)
+    return report
+
+
+def run_scanners(name: str, src_dir: Path, scans_dir: Path, settings: Settings,
+                 runtime: str, log=print, step: str = "[3/4]") -> ScanReport:
+    """Run every applicable scanner over `src_dir` in the sandbox.
+
+    Shared by `scan` (a cloned public repo) and `audit` (your own local
+    checkout). Writes raw scanner output and summary.json to `scans_dir`.
+    """
+    langs, lockfiles = scanners.detect(src_dir)
     selected = scanners.select(langs, lockfiles)
-    report = ScanReport(repo, workspace.head_commit(clone_dir), dict(langs),
+    report = ScanReport(name, workspace.head_commit(src_dir), dict(langs),
                         sorted(lockfiles))
     if not selected:
         log("      no supported languages or lockfiles found")
 
-    scans_dir = tdir / "scans"
     scans_dir.mkdir(parents=True, exist_ok=True)
-    log(f"[3/4] running {len(selected)} scanner(s) in {runtime} sandbox")
+    log(f"{step} running {len(selected)} scanner(s) in {runtime} sandbox")
     for s in selected:
         mode = "online, dependency lookup only" if s.online else "offline"
         log(f"      {s.name} ({mode})")
         argv = s.argv(list(langs))
-        res = sandbox.run(runtime, settings.sandbox, clone_dir, scans_dir, argv,
+        res = sandbox.run(runtime, settings.sandbox, src_dir, scans_dir, argv,
                           online=s.online)
         out_path = scans_dir / s.output
         if s.stdout_to_output:
@@ -95,9 +108,6 @@ def scan(repo: str, settings: Settings, gh: GitHub, log=print) -> ScanReport:
     (scans_dir / "summary.json").write_text(json.dumps(
         {**asdict(report), "findings": [asdict(f) for f in report.findings]},
         indent=2), encoding="utf-8")
-
-    log("[4/4] writing notes.md")
-    write_notes(tdir / "notes.md", report, result)
     return report
 
 
