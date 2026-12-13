@@ -469,6 +469,48 @@ def cmd_review_import(args, settings) -> int:
     return 0
 
 
+def cmd_lab_list(args, settings) -> int:
+    from jarvis import lab
+    labs = lab.builtin_labs()
+    for name, l in labs.items():
+        exp = json.loads((l.context / "expected.json").read_text())
+        print(f"{name}: {len(exp['cases'])} labeled cases, port {l.port}")
+    if not labs:
+        print("no built-in labs found")
+    print("your own app image: jarvis lab run --image REF --port N "
+          "(needs an engagement allowing dynamic testing of image:REF)")
+    return 0
+
+
+def cmd_lab_run(args, settings) -> int:
+    from jarvis import auditlog, authz, lab, sandbox
+    if bool(args.name) == bool(args.image):
+        raise JarvisError("give a built-in lab name or --image, not both",
+                          "see `jarvis lab list`")
+    if args.name:
+        labs = lab.builtin_labs()
+        if args.name not in labs:
+            raise JarvisError(f"no built-in lab named {args.name!r}", "see `jarvis lab list`")
+        target = labs[args.name]
+    else:
+        if not args.port:
+            raise JarvisError("--image needs --port (the port the app listens on)")
+        target = lab.Lab(args.image, args.port, image=args.image)
+    runtime = sandbox.detect_runtime(settings.sandbox.runtime)
+    log = auditlog.AuditLog(settings.audit_log_path())
+    res = lab.run(target, runtime, Path(args.output),
+                  engagements=authz.load_engagements(settings.engagements_path(), log),
+                  audit=log, spider_minutes=args.minutes)
+    print(f"{len(res.alerts)} alert(s); internet reachable from the lab: "
+          f"{'no' if res.egress_blocked else 'yes'}; containers left: "
+          f"{len(res.left_running)}; report in {Path(args.output) / 'lab-report.md'}")
+    if res.score:
+        s = res.score
+        print(f"labels: TP {s['tp']} FP {s['fp']} FN {s['fn']} TN {s['tn']}; "
+              f"missed {', '.join(s['missed']) or 'none'}")
+    return 0 if not res.left_running and not res.dropped_other_hosts else 2
+
+
 def cmd_doctor(args, settings) -> int:
     checks = doctor.run(settings)
     print(doctor.render(checks))
@@ -544,6 +586,19 @@ def build_parser() -> argparse.ArgumentParser:
                    help="most findings to send with --ai-fix "
                         "(default: [ai] max_findings, 10)")
     s.set_defaults(func=cmd_audit)
+
+    s = sub.add_parser("lab", help="passive dynamic testing of a local lab app "
+                                   "on an isolated network")
+    lsub = s.add_subparsers(dest="lab_command", required=True)
+    r = lsub.add_parser("list", help="built-in labs")
+    r.set_defaults(func=cmd_lab_list)
+    r = lsub.add_parser("run", help="start a lab, run a passive ZAP baseline, clean up")
+    r.add_argument("name", nargs="?", help="built-in lab, e.g. flask-lab")
+    r.add_argument("--image", help="your own app image (needs an engagement)")
+    r.add_argument("--port", type=int, help="port your app listens on (with --image)")
+    r.add_argument("--minutes", type=int, default=1, help="spider time (default 1)")
+    r.add_argument("-o", "--output", default="lab-results", help="output folder")
+    r.set_defaults(func=cmd_lab_run)
 
     s = sub.add_parser("review", help="manual AI review: import replies written "
                                       "for review packs (--provider manual)")

@@ -293,6 +293,22 @@ target -> authz (fail closed, logged) -> clone/reuse (safegit) -> context profil
   authors' decisions, but a hostile repository could use them to hide code,
   so every report lists them under limitations. Gitleaks always uses
   Jarvis's own config, never the repository's `.gitleaks.toml`.
+- **D25 Passive only; no Schemathesis yet.** ZAP's baseline (spider with
+  forms off, passive rules) sends only GET requests and attempts no
+  attack, so it is safe even against a lab someone forgot to reset.
+  Active scanning and API fuzzing (Schemathesis) send writes and attack
+  payloads; they need per-engagement opt-in, method allowlists and their
+  own benchmark, which are not built yet.
+- **D26 One small built-in lab.** `flask-lab` is a controlled app whose
+  labels Jarvis owns (as the static fixtures). Juice Shop and similar
+  large apps have no case-level ground truth for passive findings and
+  would add gigabytes of images; they can be run as "your own image"
+  with an engagement.
+- **D27 Isolation is checked, not packet-captured.** The lab network is
+  created `--internal`; before scanning, a container on it must fail to
+  reach the internet (public IP and DNS name), or the scan is refused;
+  ZAP alerts for any host other than `target` are dropped and counted (must
+  be 0). A packet capture of the bridge was not set up.
 - **D19 User settings only.** Claude Code runs with `--setting-sources
   user` from an empty folder, so no project's settings, hooks or
   CLAUDE.md load. The user's own hooks and plugins still load; `doctor`
@@ -565,12 +581,14 @@ Acceptance criteria
 ### M7 Local-lab dynamic validation (only after M1 to M6)
 
 Tasks
-- [ ] ZAP baseline and Schemathesis against apps Jarvis starts itself in an
-      internal container network with no internet: Juice Shop, WebGoat,
-      crAPI, or the user's own app image.
-- [ ] Non-destructive defaults: no write or delete requests unless the
-      engagement explicitly allows them for that lab; evidence capture,
-      redaction, cleanup.
+- [x] Passive ZAP baseline against apps Jarvis starts itself on an internal
+      container network with no internet: the built-in `flask-lab` (9
+      labeled cases) or the user's own app image (engagement required).
+- [ ] Juice Shop, WebGoat, crAPI as built-in labs. Deferred (D26).
+- [ ] Schemathesis. Deferred (D25).
+- [x] Non-destructive by construction: spider without form submission,
+      passive rules only, no active scan offered; evidence redacted; every
+      container and the network removed, also after errors and Ctrl-C.
 
 Tests
 - Any target outside the lab network is refused in code.
@@ -796,16 +814,30 @@ AI review is documented as unmeasured.
 | Process memory sampled separately from page cache | yes | wrapper output | numbers in the CI benchmark |
 | 4 new labeled secret cases (2 real, 2 look-alikes) | yes | golden replay updated | live recall in CI |
 
+### M7 Local-lab dynamic validation
+
+| Item | Implemented | Tested here | Verified in CI (real Docker) |
+|:--|:--|:--|:--|
+| Only `http://target:<port>/` accepted; no host port published | yes | hostile URLs, command inspection | — |
+| Internal network; scan refused if the internet is reachable | yes | yes, with a fake runtime | egress probe result recorded |
+| Passive ZAP baseline, forms off, no active scan | yes | command inspection | all alerts are GET |
+| Your own image only with an unexpired engagement | yes | missing, valid, expired | refusal starts nothing |
+| Cleanup after success, failure and Ctrl-C | yes | yes | no containers or networks left |
+| Alerts for other hosts dropped and counted | yes | yes | count is 0 |
+| Score against the lab's labels | yes | yes | numbers in the CI job summary |
+
 ## 12. Progress log
 
 | Date | Milestone | Notes |
 |:--|:--|:--|
+| 2026-12-13 | M6 results (CI) | Fixtures cold, with the 4 new secret cases: precision 82.5%, recall 86.8% (TP 33, FP 7, FN 5, TN 20); both new secrets found by gitleaks, both look-alikes passed. Quick mode: precision 90.9%, recall 52.6%. Cached rerun 0.69 s, same detection. BenchmarkPython dev unchanged (54.9% / 57.1%). One at a time 28.2 s vs parallel 25.1 s on the Python fixture, same issues. **Memory correction:** process memory sampled separately shows osv-scanner itself uses about 2.8 GB while downloading the npm database (3.0 GB cgroup peak); semgrep about 0.3 GB. The earlier guess that this was page cache was wrong. It stays under the 4 GB per-container limit; with `parallel = 2` a machine needs roughly 3.5 GB free during a first dependency audit of an npm project. 12 gitleaks containers, all without network; secret value absent from reports, audit log and memory. |
+| 2026-12-13 | M7 | `jarvis lab run`: built-in `flask-lab` or your own image, internal network, passive ZAP baseline, egress check, cleanup, scoring against labels. Active scanning, Schemathesis and large third-party labs deferred (D25 to D27). |
 | 2026-12-13 | M4 and M5 merged; holdout | OWASP BenchmarkPython holdout (242 cases, 86 vulnerable), first run, live in CI on main after the M3 merge: precision 59.6%, recall 65.1%, false-positive rate 24.4%. Dev set on the same run: precision 54.9%, recall 57.1%. Nothing was tuned on either. |
 | 2026-12-13 | M6 | Secret scanning (gitleaks), parallel scanners, `--changed-since auto`, process-memory metric, 4 new labeled secret cases. Incremental Semgrep, variant hunting and CodeQL deferred or declined (D21 to D23). |
 | 2026-12-13 | M5 | `report.json` as the single source; `report.md`, per-issue pages and CSV rendered from it; issues grouped by verification state; evidence strength, fix and regression test per issue; limitations; SARIF tagged with issue ids (D20). Exit codes unchanged. |
 | 2026-12-13 | M4 | App profile and context bundles, analyst/challenger review with the D9 rule, verified citations (D17), Claude Code subscription provider with refusal of API or cloud billing, local and manual providers, paid API off by default, cache, budget, pause on usage limit and resume, `reviewed` benchmark layer. Tested with scripted replies and a fake `claude`; not measured with a real model (D16 to D19). |
 | 2026-12-12 | M0 | Repository review and plan. |
-| 2026-12-13 | M3 results (CI, GitHub runner, 4 CPUs) | Fixtures cold: precision 81.6%, recall 86.1% (unchanged from M1), 46.7 s wall. Cached rerun: 0.51 s, identical detection. Quick mode: precision 90.0%, recall 50.0%, 31.4 s, as designed (quick trades recall for speed; standard is the default). OWASP BenchmarkPython dev set (988 cases, 366 vulnerable): precision 54.9%, recall 57.1%, false-positive rate 27.7%, 48.6 s. Peak scanner memory rose from 340 MB (M1) to 3.2 GB on the fixtures; it is the osv-scanner container while downloading the vulnerability database, and cgroup `memory.peak` counts page cache, so this is probably not resident memory; to be measured separately in M6 (unverified). Holdout not run yet (runs on milestone merges to main). |
+| 2026-12-13 | M3 results (CI, GitHub runner, 4 CPUs) | Fixtures cold: precision 81.6%, recall 86.1% (unchanged from M1), 46.7 s wall. Cached rerun: 0.51 s, identical detection. Quick mode: precision 90.0%, recall 50.0%, 31.4 s, as designed (quick trades recall for speed; standard is the default). OWASP BenchmarkPython dev set (988 cases, 366 vulnerable): precision 54.9%, recall 57.1%, false-positive rate 27.7%, 48.6 s. Peak scanner memory rose from 340 MB (M1) to 3.2 GB on the fixtures; it is the osv-scanner container while downloading the vulnerability database. (Corrected by the M6 measurement below: this is real process memory, not page cache.) Holdout not run yet (runs on milestone merges to main). |
 | 2026-12-13 | M3 | Memory, cache reuse, verdict carry-over, possibly-fixed, checkpoints and resume, modes with a quick rule set, live progress, per-assessment metrics; OWASP BenchmarkPython with a fixed dev/holdout split; cold, cached and quick benchmarks in CI. Four CWE families added for BenchmarkPython categories. |
 | 2026-12-13 | M2 | Authorization, audit log, safe git, lockfile-only dependency audit with offline database, emergency stop, init. The hostile-repo test found that `git apply --check` inside a repo runs its filters (D15), fixed. |
 | 2026-12-13 | CI | Container workflow: real image build, live benchmark (precision 81.6%, recall 86.1%, 61 cases, all scanners ok), self dependency audit. First live run found a wrong label (Flask 3.0.3 is affected by CVE-2026-27205); corrected. |

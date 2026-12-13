@@ -267,6 +267,26 @@ Jarvis remembers past assessments in a small database in your own folder
   requests), `standard` (default, every scanner) or `comprehensive`.
 - **Live progress** shows the running scanner and elapsed time.
 
+## Local lab (dynamic, passive)
+
+```bash
+jarvis lab list
+jarvis lab run flask-lab                      # built-in app with labeled weaknesses
+jarvis lab run --image my/app:dev --port 3000 # your own image; needs an engagement
+```
+
+Jarvis builds or uses the app image, runs it on an internal container
+network with no internet access (checked before scanning; the scan is
+refused otherwise), runs a passive OWASP ZAP baseline against
+`http://target:<port>/` only, and removes every container and the network
+afterwards, also after errors or Ctrl-C. The spider doesn't submit forms
+and no active attack is made, so only GET requests are sent. Results go to
+`lab-results/lab-report.md` and `lab-results.json`; for the built-in lab
+they are scored against its labels. Testing anything other than a lab or
+your own image is not supported. Needs a clone with `pip install -e .`
+(the labs live in `labs/`), and the first run downloads the ZAP image
+(about 1.5 GB) and builds the lab.
+
 ## Reports
 
 Every `audit` and `scan` writes the same set, all from one source:
