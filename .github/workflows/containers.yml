@@ -179,3 +179,67 @@ jobs:
             second-scan/
             audit-log.jsonl
           if-no-files-found: warn
+
+  lab:
+    # Local-lab dynamic validation: builds the flask-lab app, runs it on an
+    # internal network with no internet, runs a passive ZAP baseline, and
+    # checks that everything is removed afterwards.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Jarvis
+        run: pip install -e .
+
+      - name: Refuses someone else's app image (nothing starts)
+        run: |
+          before=$(docker ps -aq | wc -l)
+          set +e
+          jarvis lab run --image someone/else:latest --port 80 -o refused
+          code=$?
+          set -e
+          test "$code" -eq 2
+          test "$(docker ps -aq | wc -l)" -eq "$before"
+          test -z "$(docker network ls -q --filter name=jarvis-lab-)"
+          echo "refused, nothing started"
+
+      - name: Run the built-in lab
+        run: |
+          jarvis lab run flask-lab -o lab-out | tee lab.txt
+          cat lab-out/lab-report.md >> "$GITHUB_STEP_SUMMARY"
+          cat lab-out/lab-report.md
+
+      - name: Check isolation and cleanup
+        run: |
+          python - <<'PY'
+          import json, os
+          r = json.load(open("lab-out/lab-results.json"))
+          assert r["egress_blocked"] is True, "lab network reached the internet"
+          assert r["dropped_other_hosts"] == 0, r["dropped_other_hosts"]
+          assert r["left_running"] == [], r["left_running"]
+          assert r["errors"] == [], r["errors"]
+          assert r["alerts"], "ZAP found nothing at all"
+          assert {a["method"] for a in r["alerts"]} <= {"GET"}, "non-GET request in alerts"
+          log = os.path.expanduser("~/.local/state/jarvis/audit-log.jsonl")
+          entries = [json.loads(l) for l in open(log) if l.strip()]
+          nets = [e for e in entries if e.get("event_detail") == "network"]
+          assert nets and all(e["internal"] for e in nets)
+          print("score:", {k: r["score"][k] for k in ("tp", "fp", "fn", "tn", "precision", "recall")})
+          print("missed:", r["score"]["missed"], "false alarms:", r["score"]["false_alarms"])
+          PY
+          test -z "$(docker ps -aq --filter label=jarvis.lab=1)"
+          test -z "$(docker network ls -q --filter name=jarvis-lab-)"
+          echo "no lab containers or networks left"
+
+      - name: Keep lab results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-lab-${{ github.run_number }}
+          path: lab-out/
+          if-no-files-found: warn

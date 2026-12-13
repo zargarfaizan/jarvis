@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "labeled": "2026-12-13",
+  "description": "Ground truth for the flask-lab app (labs/flask-lab/app.py). Each case is one weakness on one page. Labels describe the app's responses, not any scanner's opinion. A case is detected when an alert for that page matches one of its ZAP rule ids or its CWE.",
+  "cases": [
+    {"id": "dyn-cookie-no-httponly", "path": "/account", "zap_rules": [10010], "cwe": "CWE-1004", "vulnerable": true, "note": "session cookie readable from script"},
+    {"id": "dyn-cookie-httponly", "path": "/account-hardened", "zap_rules": [10010], "cwe": "CWE-1004", "vulnerable": false, "note": "session cookie is HttpOnly"},
+    {"id": "dyn-xcto-missing", "path": "/profile", "zap_rules": [10021], "vulnerable": true, "note": "no X-Content-Type-Options"},
+    {"id": "dyn-xcto-set", "path": "/profile-hardened", "zap_rules": [10021], "vulnerable": false, "note": "nosniff set"},
+    {"id": "dyn-csp-missing", "path": "/profile", "zap_rules": [10038], "vulnerable": true, "note": "no Content-Security-Policy"},
+    {"id": "dyn-csp-set", "path": "/profile-hardened", "zap_rules": [10038], "vulnerable": false, "note": "CSP set"},
+    {"id": "dyn-framing-allowed", "path": "/account", "zap_rules": [10020], "cwe": "CWE-1021", "vulnerable": true, "note": "no X-Frame-Options or frame-ancestors"},
+    {"id": "dyn-framing-denied", "path": "/account-hardened", "zap_rules": [10020], "cwe": "CWE-1021", "vulnerable": false, "note": "X-Frame-Options DENY and frame-ancestors 'none'"},
+    {"id": "dyn-reflected-xss", "path": "/greet", "cwe": "CWE-79", "vulnerable": true, "note": "query parameter reflected unescaped; a passive scan is not expected to find it"}
+  ]
+}
