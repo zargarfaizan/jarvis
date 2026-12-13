@@ -133,11 +133,14 @@ def cmd_audit(args, settings) -> int:
                        args.changed_since, suggestions=sugg,
                        ai_fixes=ai_fixes, ai_skipped=ai_skipped)
     if args.sarif:
-        audit.write_sarif(Path(args.sarif), findings)
+        audit.write_sarif(Path(args.sarif), findings, report.issues)
 
     blocked = audit.blocking(findings, args.fail_on)
     failed = [s.name for s in report.statuses if s.status != "ok"]
-    print(f"{len(findings)} finding(s), {len(blocked)} blocking; "
+    issues = getattr(report, "issues", None) or []
+    print(f"{len(issues)} issue(s) from {len(findings)} scanner observation(s), "
+          f"{len(blocked)} blocking; report in {report_path}"
+          if issues else f"{len(findings)} finding(s), {len(blocked)} blocking; "
           f"report in {report_path}")
     for f in blocked[:20]:
         where = f"{f.path}:{f.line}" if f.line else f.path

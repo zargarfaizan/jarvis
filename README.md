@@ -243,6 +243,26 @@ Jarvis remembers past assessments in a small database in your own folder
   requests), `standard` (default, every scanner) or `comprehensive`.
 - **Live progress** shows the running scanner and elapsed time.
 
+## Reports
+
+Every `audit` and `scan` writes the same set, all from one source:
+
+| File | What it is |
+|:--|:--|
+| `report.json` | Everything, machine-readable (schema version 1) |
+| `report.md` | Summary, scope and method, app profile, coverage, then issues grouped by how far they are verified, limitations, time and AI usage |
+| `findings/<id>.md` | One page per issue, ready to paste into a ticket |
+| `findings.csv` | One row per issue (safe to open in a spreadsheet) |
+| `--sarif FILE` | GitHub code scanning; one result per scanner observation, tagged with its issue |
+
+Issues are grouped as: **confirmed by a person**, **unverified scanner
+observations**, **AI-labeled (unverified)**, **false positives confirmed
+by a person** (still listed), and **possibly fixed**. Each issue says what
+is wrong, why it matters, where (linked to the commit for `scan`), what
+the scanners saw and how strong that evidence is, how to fix it, and a
+regression test to add. Raw scanner observations follow as an appendix;
+the `--fail-on` gate still counts those, exactly as before.
+
 ## Independent AI review (optional)
 
 Off unless you ask. With `--review`, each important code finding goes

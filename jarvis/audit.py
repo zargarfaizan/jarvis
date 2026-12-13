@@ -19,9 +19,7 @@ of them are HIGH or worse.
 
 from __future__ import annotations
 
-import datetime as dt
 import json
-from collections import Counter
 from pathlib import Path
 
 from jarvis import auditlog, authz, safegit, sandbox, scanners
@@ -125,6 +123,8 @@ def audit(path: Path, settings: Settings, out_dir: Path,
     findings = report.findings
     if changed is not None:
         findings = only_changed(findings, changed)
+    # For the report: not part of summary.json.
+    report._ctx = {"root": root, "changed": changed, "decisions": decisions}
     log("[3/3] writing report")
     return report, findings
 
@@ -133,30 +133,26 @@ def write_report(path: Path, report: ScanReport,
                  findings: list[scanners.Finding], fail_on: str,
                  changed_since: str | None, top: int = 50,
                  suggestions=None, ai_fixes=None, ai_skipped=None) -> None:
-    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    """report.json, report.md, findings.csv and findings/<id>.md (M5), with
+    fix suggestions and the raw scanner observations appended to report.md."""
+    from jarvis import context, report as rpt
+    ctx = getattr(report, "_ctx", {})
+    root = ctx.get("root")
+    profile = {}
+    if root:
+        p = context.profile(root)
+        profile = {"Frameworks": "; ".join(f"{k} ({v})" for k, v in p.frameworks.items()),
+                   "Databases": "; ".join(f"{k} ({v})" for k, v in p.databases.items()),
+                   "Entry points found": len(p.entry_points),
+                   "Authentication markers": "; ".join(p.auth[:4]) or "none found",
+                   "Infrastructure": "; ".join(f"{k} ({v})" for k, v in p.infrastructure.items())}
     blocked = blocking(findings, fail_on)
-    verdict = ("FAIL" if blocked else "PASS") if fail_on != "none" else "REPORT ONLY"
-    scope_line = (f"files changed since `{changed_since}`" if changed_since
-                  else "whole tree")
-    lines = [
-        f"# Jarvis audit: {verdict}",
-        "",
-        "| | |",
-        "|:--|:--|",
-        f"| Scanned | {now} |",
-        f"| Commit | `{report.commit or 'unknown'}` |",
-        f"| Findings shown | {scope_line} |",
-        f"| Gate | fail on `{fail_on}` |",
-        f"| Languages | {', '.join(f'{k} ({v})' for k, v in Counter(report.languages).most_common()) or 'none detected'} |",
-        "",
-        "## Scanners",
-        "",
-        "| Scanner | Status | Findings (all files) |",
-        "|:--|:--|--:|",
-    ]
-    for s in report.statuses:
-        status = s.status + (f" ({s.detail})" if s.detail else "")
-        lines.append(f"| {s.name} | {status} | {s.findings} |")
+    rep = rpt.build(report, kind="audit", target=f"local:{root}" if root else report.repo,
+                    fail_on=fail_on, changed_since=changed_since,
+                    changed=ctx.get("changed"), authorization=ctx.get("decisions"),
+                    profile=profile, blocked=blocked)
+    rpt.write_all(rep, path.parent)
+    lines = [rpt.to_markdown(rep).rstrip()]
 
     if suggestions and suggestions.upgrades:
         lines += ["", "## Dependency upgrades", "",
@@ -172,10 +168,16 @@ def write_report(path: Path, report: ScanReport,
         n = sum(len(p.findings) for p in suggestions.patches)
         lines += ["", f"Semgrep autofixes for {n} finding(s) are in "
                   "`autofix.patch`. Review it, then run `git apply autofix.patch`."]
+    lines += review_section(report)
+    manual = [a for a in (ai_fixes or []) if a.patch and not a.applies]
+    if manual or ai_skipped:
+        lines += _ai_section(manual, ai_skipped or [])
 
     ai_by_finding = {id(a.finding): a for a in (ai_fixes or [])}
-    lines += ["", f"## Findings ({min(top, len(findings))} of {len(findings)})",
-              ""]
+    lines += ["", f"## Appendix: raw scanner observations ({min(top, len(findings))} "
+              f"of {len(findings)})", "",
+              "Every observation as the scanners reported it, before merging. "
+              "The gate counts these.", ""]
     if not findings:
         lines.append("No findings.")
     for f in findings[:top]:
@@ -189,32 +191,13 @@ def write_report(path: Path, report: ScanReport,
         a = ai_by_finding.get(id(f))
         if a:
             lines.append(_ai_line(a))
-    lines += review_section(report)
-    manual = [a for a in (ai_fixes or []) if a.patch and not a.applies]
-    if manual or ai_skipped:
-        lines += _ai_section(manual, ai_skipped or [])
-    lines += [
-        "",
-        "Scanner output is a lead, not a confirmed vulnerability. To accept a "
-        "false positive, suppress it in the code (`# nosemgrep`, `# nosec`) "
-        "with a short reason so the decision is reviewed with the change.",
-        "",
-    ]
+    lines.append("")
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
-OUTCOME_LABEL = {
-    "suspected_vulnerability": "Suspected vulnerability (AI analyst and challenger agree)",
-    "suspected_false_positive": "Suspected false positive (AI analyst and challenger "
-                                "agree; still listed, a person decides)",
-    "needs_review": "Needs review (AI reviewers disagreed, lacked information, or their "
-                    "evidence could not be verified)",
-}
-
-
 def review_section(report: ScanReport) -> list[str]:
-    """The independent AI review, when one ran. Nothing here is verified;
-    every outcome is advisory and no finding is removed."""
+    """How the independent AI review went. The per-issue AI reasoning is in
+    each issue above; nothing here is verified."""
     m = (report.metrics or {}).get("ai_review")
     if not m:
         return []
@@ -223,31 +206,17 @@ def review_section(report: ScanReport) -> list[str]:
            + f"; {m['reviewed']} reviewed, {m['from_cache']} from earlier reviews, "
            f"{m['not_reviewed_budget']} not reviewed (budget), "
            f"{m['rejected_citations']} with unverifiable evidence (kept as needs review). "
-           f"Status: {m['status']}" + (f" ({m['reason']})" if m.get("reason") else "") + ".",
-           "", "AI outcomes are leads for a person. Only a person can confirm a "
-           "vulnerability or a false positive (`jarvis triage`)."]
+           f"Status: {m['status']}" + (f" ({m['reason']})" if m.get("reason") else "") + "."]
+    if m.get("outcomes"):
+        out.append("Outcomes: " + ", ".join(f"{k.replace('_', ' ')} {v}"
+                                             for k, v in sorted(m["outcomes"].items())) + ".")
+    out += ["", "AI outcomes are leads for a person. Only a person can confirm a "
+            "vulnerability or a false positive (`jarvis triage`)."]
     if m["status"] == "paused":
         out += ["", f"Review paused; continue with `jarvis resume {report.assessment_id}`."]
-    reviewed = [i for i in report.issues if (i.ai_review or {}).get("status") == "reviewed"]
-    for label in OUTCOME_LABEL:
-        group = [i for i in reviewed if i.outcome.value == label]
-        if not group:
-            continue
-        out += ["", f"### {OUTCOME_LABEL[label]}: {len(group)}", ""]
-        for i in group:
-            a = i.ai_review.get("analyst") or {}
-            c = i.ai_review.get("challenger") or {}
-            out.append(f"- `{i.id}` **{i.severity}** {i.title} at `{i.path}:{i.start_line}`")
-            if a:
-                out.append(f"  - Analyst ({a.get('verdict')}): "
-                           + redact(" ".join(str(a.get("reasoning", "")).split()))[:400])
-                for f in (a.get("facts") or [])[:4]:
-                    out.append(f"    - `{f['file']}:{f['line']}` {redact(f['claim'])[:160]}")
-            if c:
-                out.append(f"  - Challenger ({c.get('position')}): "
-                           + redact(" ".join(str(c.get("strongest_counterargument", "")).split()))[:400])
-            for prob in i.ai_review.get("verification_problems") or []:
-                out.append(f"  - Evidence check: {prob}")
+    if m.get("packs_written"):
+        out += ["", f"{m['packs_written']} review pack(s) written to `review-packs/`; "
+                "review them, then `jarvis review import review-packs` and run again."]
     return out
 
 
@@ -276,8 +245,14 @@ def _ai_section(manual, skipped) -> list[str]:
     return out
 
 
-def to_sarif(findings: list[scanners.Finding]) -> dict:
-    """SARIF 2.1.0, one run per tool, for GitHub code scanning upload."""
+def to_sarif(findings: list[scanners.Finding], issues: list | None = None) -> dict:
+    """SARIF 2.1.0, one run per tool, for GitHub code scanning upload. One
+    result per scanner observation keeps alert identities stable (D20); each
+    result names the merged issue it belongs to."""
+    owner = {}
+    for i in issues or []:
+        for e in i.evidence:
+            owner.setdefault((e.scanner, i.path, e.line, e.rule), i)
     by_tool: dict[str, list[scanners.Finding]] = {}
     for f in findings:
         by_tool.setdefault(f.tool, []).append(f)
@@ -297,6 +272,11 @@ def to_sarif(findings: list[scanners.Finding]) -> dict:
                             (f"\n\nSuggested fix: {f.fix}" if f.fix else "")},
                 "locations": [loc],
             })
+            i = owner.get((f.tool, f.path, f.line, f.rule))
+            if i is not None:
+                results[-1]["properties"] = {
+                    "jarvisIssue": i.id, "jarvisOutcome": i.outcome.value,
+                    "jarvisEvidenceStrength": _strength(i)}
         runs.append({
             "tool": {"driver": {"name": f"jarvis/{tool}",
                                 "informationUri": "https://github.com/zargarfaizan/jarvis"}},
@@ -307,6 +287,11 @@ def to_sarif(findings: list[scanners.Finding]) -> dict:
             "runs": runs}
 
 
-def write_sarif(path: Path, findings: list[scanners.Finding]) -> None:
+def _strength(issue) -> str:
+    from jarvis.report import evidence_strength
+    return evidence_strength(issue)
+
+
+def write_sarif(path: Path, findings: list[scanners.Finding], issues: list | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(to_sarif(findings), indent=2), encoding="utf-8")
+    path.write_text(json.dumps(to_sarif(findings, issues), indent=2), encoding="utf-8")

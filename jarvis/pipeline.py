@@ -105,7 +105,11 @@ def scan(repo: str, settings: Settings, gh: GitHub, log=print, mode: str = "stan
     sugg = fixes.suggest(clone_dir, report.findings)
     if sugg.patches:
         fixes.write_patch(tdir / "autofix.patch", sugg.patches)
-    log("[4/4] writing notes.md")
+    log("[4/4] writing notes.md and report.md")
+    from jarvis import report as rpt
+    rep = rpt.build(report, kind="scan", target=f"github:{repo}", authorization=decisions,
+                    link_base=rpt.github_link_base(repo, report.commit))
+    rpt.write_all(rep, tdir)
     write_notes(tdir / "notes.md", report, result)
     audit_log.write("report", target=f"github:{repo}", path=str(tdir / "notes.md"),
                     state=report.state)
@@ -414,6 +418,9 @@ def write_notes(path: Path, report: ScanReport, result: scope.ScopeResult,
             lines.append(f"  - Suggested fix: {f.fix}")
 
     lines += [
+        "",
+        "Full report with merged issues, fixes and regression tests: `report.md` "
+        "(also `report.json`, `findings.csv`, `findings/`).",
         "",
         "## Triage (fill in by hand)",
         "",

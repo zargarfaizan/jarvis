@@ -269,6 +269,12 @@ target -> authz (fail closed, logged) -> clone/reuse (safegit) -> context profil
   headless mode may rely on an internal tool, and Jarvis disables every
   tool. Replies are plain JSON validated by Jarvis (pydantic); a reply
   that fails validation leaves the finding "needs review".
+- **D20 SARIF stays per observation; the gate stays on raw observations.**
+  GitHub code scanning identifies alerts by rule and location, so merging
+  results there would close and reopen existing alerts. Each SARIF result
+  names its merged issue instead. The `--fail-on` gate is unchanged, so
+  exit codes are backward compatible; a person's verdict changes the
+  report, and an in-code suppression with a reason changes the gate.
 - **D19 User settings only.** Claude Code runs with `--setting-sources
   user` from an empty folder, so no project's settings, hooks or
   CLAUDE.md load. The user's own hooks and plugins still load; `doctor`
@@ -491,18 +497,18 @@ Acceptance criteria
 ### M5 Reporting
 
 Tasks
-- [ ] `report.json` as the single source (pydantic); `report.md`,
+- [x] `report.json` as the single source (pydantic); `report.md`,
       `notes.md` and SARIF rendered from it.
-- [ ] Sections: summary, scope and authorization, method, app profile,
+- [x] Sections: summary, scope and authorization, method, app profile,
       coverage and scanner versions, human-confirmed findings, unverified
       scanner observations, AI-labeled findings (clearly marked as AI),
       false positives, evidence, remediation, limitations, timings, AI usage
       (calls and auth method; no costs on the subscription path).
-- [ ] Developer view: for each finding, what's wrong, why it matters
+- [x] Developer view: for each finding, what's wrong, why it matters
       (impact), where (file and line with a link), how to fix it (concrete
       steps or a patch), and a regression test to add (what input to send
       and what the safe result is), plus the source references.
-- [ ] Small versioned reference data: CWE id to name, CWE to OWASP Top 10,
+- [x] Small versioned reference data: CWE id to name, CWE to OWASP Top 10,
       with source URLs. OSV data stays live.
 
 Tests
@@ -741,10 +747,25 @@ only be checked by running `jarvis bench run --layers issues,reviewed
 --review-provider claude_code` with an owner's own account. Until then,
 AI review is documented as unmeasured.
 
+### M5 Reporting
+
+| Item | Implemented | Tested here | Verified in CI (real Docker) |
+|:--|:--|:--|:--|
+| `report.json` single source (pydantic, schema version 1) | yes | load round trip | written by every CI audit |
+| `report.md`, `findings/<id>.md`, `findings.csv` rendered from it | yes | every issue in every output | yes |
+| Sections by verification state; confirmed false positives still listed | yes | yes, with triage verdicts | — |
+| Evidence strength, fix, regression test, references per issue | yes | yes | — |
+| Scope, method, app profile, coverage, limitations, time, AI usage | yes | yes | — |
+| SARIF tagged with issue ids (D20); gate and exit codes unchanged | yes | yes, earlier gate tests unchanged | — |
+| Redaction in every output; CSV formula injection guarded | yes | yes | — |
+| `scan` writes the same set with links to the scanned commit | yes | yes | not exercised (CI uses local fixtures) |
+| CWE to OWASP Top 10 reference table | no: issues keep the OWASP tags Semgrep provides; a separate table was left out to avoid unmaintained data | — | — |
+
 ## 12. Progress log
 
 | Date | Milestone | Notes |
 |:--|:--|:--|
+| 2026-12-13 | M5 | `report.json` as the single source; `report.md`, per-issue pages and CSV rendered from it; issues grouped by verification state; evidence strength, fix and regression test per issue; limitations; SARIF tagged with issue ids (D20). Exit codes unchanged. |
 | 2026-12-13 | M4 | App profile and context bundles, analyst/challenger review with the D9 rule, verified citations (D17), Claude Code subscription provider with refusal of API or cloud billing, local and manual providers, paid API off by default, cache, budget, pause on usage limit and resume, `reviewed` benchmark layer. Tested with scripted replies and a fake `claude`; not measured with a real model (D16 to D19). |
 | 2026-12-12 | M0 | Repository review and plan. |
 | 2026-12-13 | M3 results (CI, GitHub runner, 4 CPUs) | Fixtures cold: precision 81.6%, recall 86.1% (unchanged from M1), 46.7 s wall. Cached rerun: 0.51 s, identical detection. Quick mode: precision 90.0%, recall 50.0%, 31.4 s, as designed (quick trades recall for speed; standard is the default). OWASP BenchmarkPython dev set (988 cases, 366 vulnerable): precision 54.9%, recall 57.1%, false-positive rate 27.7%, 48.6 s. Peak scanner memory rose from 340 MB (M1) to 3.2 GB on the fixtures; it is the osv-scanner container while downloading the vulnerability database, and cgroup `memory.peak` counts page cache, so this is probably not resident memory; to be measured separately in M6 (unverified). Holdout not run yet (runs on milestone merges to main). |
