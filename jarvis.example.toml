@@ -25,6 +25,7 @@ image = "jarvis-scanner:latest"
 memory = "4g"
 cpus = "2"
 timeout_seconds = 1800      # per scanner
+parallel = 2                # scanner containers at a time, each within the limits above
 # The dependency audit downloads OSV's database in a container that sees
 # only your lockfiles, then reuses it with no network until it is this old.
 osv_db_max_age_hours = 24

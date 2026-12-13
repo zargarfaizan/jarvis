@@ -73,7 +73,7 @@ def test_detect_skips_vendored(tmp_path):
     assert langs == Counter({"python": 1, "c": 1})
     assert locks == {"requirements.txt"}
     names = [s.name for s in scanners.select(langs, locks)]
-    assert names == ["semgrep", "bandit", "flawfinder", "osv-scanner"]
+    assert names == ["semgrep", "bandit", "flawfinder", "gitleaks", "osv-scanner"]
     assert scanners.select(Counter(), set()) == []
 
 

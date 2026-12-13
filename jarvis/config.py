@@ -34,6 +34,9 @@ class SandboxSettings:
     # The dependency audit downloads OSV's database (lockfiles only are
     # visible to that container, never your source) and reuses it offline
     # until it is this old.
+    # Scanner containers run at the same time (each within the limits
+    # above). 1 runs them one after another.
+    parallel: int = 2
     osv_db_max_age_hours: int = 24
 
 

@@ -171,6 +171,7 @@ def run_pipeline(tmp_path, monkeypatch, fresh_db=False, stop=False, interrupt_on
     (src / "lib" / "requirements.txt").write_text("flask==1.0\n")
     settings = Settings()
     settings.workdir = tmp_path / "work"
+    settings.sandbox.parallel = 1     # deterministic order; parallel runs are tested in M6
     settings.osv_db_dir = tmp_path / "osvdb"
     settings.osv_db_dir.mkdir()
     if fresh_db:
@@ -258,7 +259,8 @@ def test_ctrl_c_kills_this_runs_containers_and_saves(tmp_path, monkeypatch):
     assert len(killed) == 1                          # killed by this run's label
     saved = json.loads((tmp_path / "scans" / "summary.json").read_text())
     assert saved["state"] == "interrupted"
-    assert [s["name"] for s in saved["statuses"]] == ["semgrep"]   # partial results kept
+    ok = [s["name"] for s in saved["statuses"] if s["status"] == "ok"]
+    assert ok == ["semgrep"]                         # partial results kept
 
 
 # --- hostile repositories: nothing must execute ---------------------------

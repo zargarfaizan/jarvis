@@ -569,6 +569,40 @@
       "package": "itsdangerous",
       "vulnerable": false,
       "note": "no known advisories for 2.2.0 when labeled"
+    },
+    {
+      "id": "py-secret-api-key",
+      "kind": "code",
+      "path": "app/settings.py",
+      "lines": [
+        [
+          4,
+          4
+        ]
+      ],
+      "anchors": [
+        "PAYMENTS_API_KEY = \""
+      ],
+      "cwe": "CWE-798",
+      "vulnerable": true,
+      "note": "service token committed to code"
+    },
+    {
+      "id": "py-secret-from-env",
+      "kind": "code",
+      "path": "app/settings.py",
+      "lines": [
+        [
+          7,
+          8
+        ]
+      ],
+      "anchors": [
+        "def payments_key"
+      ],
+      "cwe": "CWE-798",
+      "vulnerable": false,
+      "note": "key read from the environment"
     }
   ],
   "changes": [
@@ -578,6 +612,20 @@
       "from": "safe",
       "to": "vulnerable",
       "why": "label error: CVE-2026-27205 (published 2026-02-21) affects Flask <= 3.1.2"
+    },
+    {
+      "date": "2026-12-13",
+      "case": "py-secret-api-key",
+      "from": null,
+      "to": "vulnerable",
+      "why": "added in M6 with secret scanning (gitleaks)"
+    },
+    {
+      "date": "2026-12-13",
+      "case": "py-secret-from-env",
+      "from": null,
+      "to": "safe",
+      "why": "added in M6 with secret scanning (gitleaks)"
     }
   ]
 }

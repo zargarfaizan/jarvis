@@ -6,6 +6,12 @@
 FROM python:3.12-slim
 
 ARG OSV_SCANNER_VERSION=2.0.0
+# Secret scanner (MIT). Pinned with checksums from the release's
+# gitleaks_<version>_checksums.txt, and its default rules pinned by hash.
+ARG GITLEAKS_VERSION=8.30.1
+ARG GITLEAKS_SHA256_AMD64=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+ARG GITLEAKS_SHA256_ARM64=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+ARG GITLEAKS_CONFIG_SHA256=e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf
 ARG TARGETARCH=amd64
 
 ENV PIP_NO_CACHE_DIR=1 \
@@ -24,6 +30,25 @@ RUN pip install "semgrep>=1.90,<2" "bandit>=1.7,<2" "flawfinder>=2.0,<3"
 RUN curl -fsSL -o /usr/local/bin/osv-scanner \
       "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_${TARGETARCH}" \
  && chmod 0755 /usr/local/bin/osv-scanner
+
+# Secret scanner. Jarvis passes its own config (the pinned default rules
+# plus folders it never scans), so a scanned repository's .gitleaks.toml
+# can't turn rules off.
+RUN case "$TARGETARCH" in \
+      amd64) arch=x64; sum="$GITLEAKS_SHA256_AMD64" ;; \
+      arm64) arch=arm64; sum="$GITLEAKS_SHA256_ARM64" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/gitleaks.tgz \
+      "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz" \
+ && echo "$sum  /tmp/gitleaks.tgz" | sha256sum -c - \
+ && tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks \
+ && chmod 0755 /usr/local/bin/gitleaks && rm /tmp/gitleaks.tgz \
+ && mkdir -p /etc/jarvis/gitleaks-ignore \
+ && curl -fsSL -o /etc/jarvis/gitleaks-default.toml \
+      "https://raw.githubusercontent.com/gitleaks/gitleaks/v${GITLEAKS_VERSION}/config/gitleaks.toml" \
+ && echo "$GITLEAKS_CONFIG_SHA256  /etc/jarvis/gitleaks-default.toml" | sha256sum -c -
+COPY scanner/gitleaks.toml /etc/jarvis/gitleaks.toml
 
 # Community semgrep rules, stored locally so semgrep never fetches rules
 # at scan time. Only security rules (YAML) for supported languages are
@@ -56,6 +81,7 @@ json.dump({"semgrep": v("semgrep", "--version"), \
            "bandit": v("bandit", "--version").split()[1], \
            "flawfinder": v("flawfinder", "--version"), \
            "osv-scanner": v("osv-scanner", "--version").split()[-1], \
+           "gitleaks": v("gitleaks", "version"), \
            "semgrep-rules": open("/tmp/rules-commit").read().strip(), \
            "quick_rules": sum(1 for _ in __import__("pathlib").Path("/rules-quick").rglob("*.y*ml"))}, \
           open("/etc/jarvis/versions.json", "w"), indent=2)' \

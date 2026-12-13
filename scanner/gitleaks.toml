@@ -1,0 +1,10 @@
+# Jarvis's gitleaks config: the pinned default rules plus the folders Jarvis
+# never scans (jarvis.scanners.SKIP_DIRS; a test keeps the two in sync).
+title = "jarvis"
+
+[extend]
+path = "/etc/jarvis/gitleaks-default.toml"
+
+[[allowlists]]
+description = "folders Jarvis never scans"
+paths = ['''(^|/)(\.git|\.jarvis|\.tox|\.venv|__pycache__|bower_components|build|dist|node_modules|site\-packages|target|third\-party|third_party|vendor|venv)/''']
