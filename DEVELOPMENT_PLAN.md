@@ -247,6 +247,19 @@ target -> authz (fail closed, logged) -> clone/reuse (safegit) -> context profil
   reading; a wrongly merged vulnerability can be lost. Remaining duplicates
   are reported, not tuned away.
 
+- **D13 Local audits need no confirmation prompt.** The plan first asked
+  the user to confirm once that an `audit` folder is theirs. Reading code
+  already on your own disk is not testing anyone's system, a prompt would
+  break unattended CI use, and the decision is still made by `authz.py`
+  and logged. Dynamic testing still always needs a lab or an engagement.
+- **D14 The dependency audit never sees source and never queries the
+  API.** It gets a lockfile-only copy, downloads OSV's database (so the
+  package list isn't sent anywhere), and reuses it with no network.
+- **D15 Patches are never checked inside the scanned repo.** Found by the
+  M2 hostile-repo test: `git apply --check` in a repo reads files through
+  that repo's own filters, which can run programs. This also affected the
+  older `--ai-fix` path; both now check copies in an empty folder.
+
 ## 6. Milestones
 
 Each milestone lists tasks, tests and measurable acceptance criteria.
@@ -325,26 +338,26 @@ Acceptance criteria
 ### M2 Authorization and hardening
 
 Tasks
-- [ ] `authz.py`: engagements in `engagements.toml` in the user's config
+- [x] `authz.py`: engagements in `engagements.toml` in the user's config
       folder (target, program or policy URL, allowed methods
       `static`/`dependency`/`dynamic`, expiry, notes). Public-source
       eligibility allows `static` and `dependency`; `dynamic` always needs
       an unexpired engagement. Unknown, expired, denylisted or unlisted
       means refuse. `audit` requires the user to confirm the folder is
       theirs once (recorded).
-- [ ] `auditlog.py`: JSONL of scope decisions, containers started (with
+- [x] `auditlog.py`: JSONL of scope decisions, containers started (with
       their full flags), AI requests (hashes and sizes, not content) and
       report writes.
-- [ ] `safegit.py`: every git call uses `-c core.hooksPath=/dev/null`,
+- [x] `safegit.py`: every git call uses `-c core.hooksPath=/dev/null`,
       `-c core.fsmonitor=false`, `--no-ext-diff`, `--no-textconv`, and
       ignores repo-local config that can run commands.
-- [ ] OSV database downloaded in a container **without** the source
+- [x] OSV database downloaded in a container **without** the source
       mounted; the dependency scan itself runs with `--network none`.
-- [ ] `jarvis init`: writes a commented config and an empty
+- [x] `jarvis init`: writes a commented config and an empty
       `engagements.toml` to the user's config folder, then runs `doctor`.
       Fresh clone to first scan: `pip install -e .`, `jarvis init`,
       `jarvis setup`.
-- [ ] Emergency stop: Ctrl-C or a `STOP` file stops Jarvis's containers by
+- [x] Emergency stop: Ctrl-C or a `STOP` file stops Jarvis's containers by
       label and marks the assessment interrupted.
 
 Tests
@@ -659,11 +672,26 @@ Recorded result (code cases, before vs after M1): detection unchanged
 (precision 77.4%, recall 82.8%, the same 5 misses and 7 false alarms);
 duplicate rate 48.3% → 16.2%; items reported 63 → 40.
 
+### M2 Authorization and hardening
+
+| Item | Implemented | Tested here | Verified in CI (real Docker) |
+|:--|:--|:--|:--|
+| `authz.py` decision table, engagements, expiry, denylist | yes | yes: every allow and refuse path | refusal of an unauthorized image |
+| Containers refuse to start without a matching allow decision | yes | yes | yes, via the audit-log isolation check |
+| Audit log (decisions, containers with full commands, engagement changes old/new, reports, stops), redacted, 0600 | yes | yes | yes |
+| `safegit` and hostile-repo test (fsmonitor, filters, textconv, external diff, hooks, `.claude/`, `.mcp.json`, npm scripts) | yes | yes: 0 markers | unit tests run in CI |
+| Dependency audit on lockfiles only; database download instead of API; cached offline reuse | yes | yes with fakes | yes: isolation check on two real scans |
+| Emergency stop (Ctrl-C, STOP file), partial results saved | yes | yes with fakes | not exercised on a real container |
+| `jarvis init`, `jarvis engagements`, user config folder | yes | yes | — |
+| Existing commands unchanged for in-scope targets | yes | all earlier tests pass | yes, benchmark unchanged |
+
 ## 12. Progress log
 
 | Date | Milestone | Notes |
 |:--|:--|:--|
 | 2026-12-12 | M0 | Repository review and plan. |
+| 2026-12-13 | M2 | Authorization, audit log, safe git, lockfile-only dependency audit with offline database, emergency stop, init. The hostile-repo test found that `git apply --check` inside a repo runs its filters (D15), fixed. |
+| 2026-12-13 | CI | Container workflow: real image build, live benchmark (precision 81.6%, recall 86.1%, 61 cases, all scanners ok), self dependency audit. First live run found a wrong label (Flask 3.0.3 is affected by CVE-2026-27205); corrected. |
 | 2026-12-13 | M1 | R29 to R33: reproducibility record, accuracy vs noise, scanner coverage, preserved pre- and post-M1 records, completion checklist (section 11). Competitive analysis corrected (local models; Strix ChatGPT sign-in). D12: no forced merging. |
 | 2026-12-13 | M1 (2 of 2) | Added per-language and per-category metrics and run history; R21 to R28; benchmark program (6a); competitive analysis and adopted principles (6b). |
 | 2026-12-12 | M1 (2 of 2) | Findings model with R12 fields, CWE families, merging, fingerprints, redaction, `doctor`, error hints. On recorded output: Python duplicate rate 53.3% → 22.2%, JS 33.3% → 0%; recall, precision and every case outcome unchanged; 63 of 63 observations kept as evidence; 0 fixture secrets in any output. Remaining Python duplicates are different-family pairs (Bandit maps `eval` to CWE-78 and Flask debug to CWE-94; build-vs-execute SQL on adjacent lines). |

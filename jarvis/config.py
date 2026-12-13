@@ -31,6 +31,10 @@ class SandboxSettings:
     memory: str = "4g"
     cpus: str = "2"
     timeout_seconds: int = 1800
+    # The dependency audit downloads OSV's database (lockfiles only are
+    # visible to that container, never your source) and reuses it offline
+    # until it is this old.
+    osv_db_max_age_hours: int = 24
 
 
 @dataclass
@@ -46,9 +50,25 @@ class AISettings:
 @dataclass
 class Settings:
     workdir: Path = Path("work")
+    # Defaults are in the user's own folders (see jarvis.paths).
+    engagements_file: Path | None = None
+    audit_log: Path | None = None
+    osv_db_dir: Path | None = None
     scope: ScopeSettings = field(default_factory=ScopeSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
     ai: AISettings = field(default_factory=AISettings)
+
+    def engagements_path(self) -> Path:
+        from jarvis import paths
+        return self.engagements_file or paths.config_dir() / "engagements.toml"
+
+    def audit_log_path(self) -> Path:
+        from jarvis import paths
+        return self.audit_log or paths.state_dir() / "audit-log.jsonl"
+
+    def osv_db_path(self) -> Path:
+        from jarvis import paths
+        return self.osv_db_dir or paths.cache_dir() / "osv-db"
 
 
 def _apply(target, values: dict, section: str) -> None:
@@ -60,16 +80,25 @@ def _apply(target, values: dict, section: str) -> None:
 
 
 def load(path: Path | None = None) -> Settings:
-    """Load settings from `path`, or ./jarvis.toml if it exists."""
+    """Load settings from `path`, else ./jarvis.toml, else the user config
+    folder's jarvis.toml (see `jarvis init`)."""
+    from jarvis import paths
     settings = Settings()
     if path is None:
-        path = Path(DEFAULT_CONFIG_NAME)
-        if not path.exists():
+        for candidate in (Path(DEFAULT_CONFIG_NAME),
+                          paths.config_dir() / DEFAULT_CONFIG_NAME):
+            if candidate.exists():
+                path = candidate
+                break
+        else:
             return settings
     data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
 
     if "workdir" in data:
         settings.workdir = Path(data.pop("workdir"))
+    for key in ("engagements_file", "audit_log", "osv_db_dir"):
+        if key in data:
+            setattr(settings, key, Path(data.pop(key)).expanduser())
     _apply(settings.scope, data.pop("scope", {}), "scope")
     _apply(settings.sandbox, data.pop("sandbox", {}), "sandbox")
     _apply(settings.ai, data.pop("ai", {}), "ai")

@@ -258,13 +258,15 @@ def test_run_scanners_records_time_and_versions(tmp_path, monkeypatch):
         "sha256:img", {"semgrep": "9.9"}))
 
     def fake_run(runtime, settings, src_dir, scans_dir, argv, online=False,
-                 metrics_name=None):
+                 metrics_name=None, **kw):
         seen.append(metrics_name)
         return sandbox.RunResult(0, "", "")
 
     monkeypatch.setattr(sandbox, "run", fake_run)
+    from jarvis import authz
+    decisions = {m: authz.authorize(f"local:{src}", m) for m in ("static", "dependency")}
     report = pipeline.run_scanners("t", src, tmp_path / "scans", Settings(),
-                                   "docker", log=lambda m: None)
+                                   "docker", log=lambda m: None, decisions=decisions)
     assert report.scanner_versions == {"semgrep": "9.9"}
     assert report.image_id == "sha256:img"
     assert seen == ["semgrep", "bandit"]                 # wrapper names passed

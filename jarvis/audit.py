@@ -21,11 +21,10 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import subprocess
 from collections import Counter
 from pathlib import Path
 
-from jarvis import sandbox, scanners
+from jarvis import auditlog, authz, safegit, sandbox, scanners
 from jarvis.config import Settings
 from jarvis.errors import JarvisError
 from jarvis.pipeline import ScanReport, run_scanners
@@ -60,9 +59,7 @@ def changed_files(root: Path, since: str) -> set[str]:
     "what this branch changed", not "everything that differs from main".
     Paths are relative to `root`.
     """
-    cmd = ["git", "-C", str(root), "diff", "--relative", "--name-only",
-           "--diff-filter=ACMR", f"{since}...HEAD"]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = safegit.changed_files(root, since)
     if p.returncode != 0:
         raise AuditError(
             f"could not diff against {since!r}: {p.stderr.strip()} "
@@ -102,11 +99,19 @@ def audit(path: Path, settings: Settings, out_dir: Path,
             f"scanner image {settings.sandbox.image} not found",
             "run `jarvis setup` first (once; takes a few minutes)")
 
-    log(f"[1/3] auditing {root} (local checkout, no scope check, no clone)")
+    log(f"[1/3] auditing {root} (local folder, read only, no clone)")
     if changed is not None:
         log(f"      {len(changed)} file(s) changed since {changed_since}")
+    audit_log = auditlog.AuditLog(settings.audit_log_path())
+    engagements = authz.load_engagements(settings.engagements_path(), audit_log)
+    decisions = {m: authz.authorize(f"local:{root}", m, engagements=engagements,
+                                    log=audit_log)
+                 for m in ("static", "dependency")}
     report = run_scanners(root.name, root, out_dir / "scans", settings,
-                          runtime, log, step="[2/3]")
+                          runtime, log, step="[2/3]", decisions=decisions,
+                          audit=audit_log)
+    audit_log.write("report", target=f"local:{root}", path=str(out_dir),
+                    state=report.state)
 
     findings = report.findings
     if changed is not None:
