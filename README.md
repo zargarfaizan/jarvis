@@ -219,6 +219,30 @@ Treat AI patches like a code review comment from someone who has only
 seen a few dozen lines: usually right about the risk, sometimes wrong
 about the fix. Settings are in the `[ai]` section of `jarvis.example.toml`.
 
+## Memory, modes and triage
+
+Jarvis remembers past assessments in a small database in your own folder
+(`~/.local/state/jarvis/memory.sqlite3`), kept separate per target.
+
+- **Nothing changed, nothing rescanned.** If the code, scanner versions,
+  rules, settings and mode are all the same as a recent complete run, its
+  results are reused and no containers start (`--no-cache` to force a
+  rescan). Cached results expire with the vulnerability database (24 h).
+- **Your verdicts stick.** `jarvis triage J1a2b3c4d5e --status
+  confirmed_false_positive --note "column is allowlisted"` records a
+  decision on an issue; it is applied to every later assessment of that
+  target by the issue's fingerprint, which survives edits elsewhere in the
+  file. Issues are never hidden: a confirmed false positive is still listed,
+  labeled as such.
+- **Possibly fixed.** Issues that were present last time and are gone now
+  are listed separately. Only you mark them remediated.
+- **Resume.** Ctrl-C or a failure partway through leaves a checkpoint;
+  `jarvis resume <id>` reruns only the scanners that didn't finish.
+  `jarvis history` lists assessments with time, cache use and issue counts.
+- **Modes.** `--mode quick` (high- and medium-confidence rules, for pull
+  requests), `standard` (default, every scanner) or `comprehensive`.
+- **Live progress** shows the running scanner and elapsed time.
+
 ## Health check
 
 ```bash
@@ -233,8 +257,11 @@ skipped and everything else works.
 ## Measuring accuracy
 
 `jarvis bench` scores Jarvis against small labeled apps with known
-vulnerabilities and safe look-alikes, and reports precision, recall,
-false positives, false negatives, scan time and memory. See
+vulnerabilities and safe look-alikes, and against the independent OWASP
+BenchmarkPython suite (downloaded at run time, split into dev and holdout
+sets). It reports precision, recall, false positives, false negatives,
+scan time and memory, per language and category, keeps every run in
+`bench/history/`, and fails on a recall drop. See
 [bench/README.md](bench/README.md).
 
 ```bash

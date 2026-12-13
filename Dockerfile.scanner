@@ -41,6 +41,12 @@ RUN git clone --depth 1 https://github.com/semgrep/semgrep-rules /tmp/rules \
  && chmod -R a+rX /rules \
  && apt-get purge -y git curl && apt-get autoremove -y
 
+# Quick mode's rule set: the same security rules minus those their authors
+# rate LOW confidence.
+RUN cp -r /rules /rules-quick \
+ && find /rules-quick -type f -exec grep -l 'confidence: LOW' {} + | xargs -r rm -f \
+ && chmod -R a+rX /rules-quick
+
 # Record exact tool and rule versions, so every result can say what
 # produced it and cached results can be invalidated when they change.
 RUN mkdir -p /etc/jarvis \
@@ -50,7 +56,8 @@ json.dump({"semgrep": v("semgrep", "--version"), \
            "bandit": v("bandit", "--version").split()[1], \
            "flawfinder": v("flawfinder", "--version"), \
            "osv-scanner": v("osv-scanner", "--version").split()[-1], \
-           "semgrep-rules": open("/tmp/rules-commit").read().strip()}, \
+           "semgrep-rules": open("/tmp/rules-commit").read().strip(), \
+           "quick_rules": sum(1 for _ in __import__("pathlib").Path("/rules-quick").rglob("*.y*ml"))}, \
           open("/etc/jarvis/versions.json", "w"), indent=2)' \
  && rm -f /tmp/rules-commit
 

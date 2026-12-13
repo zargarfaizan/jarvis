@@ -240,14 +240,14 @@ def osv_argv(offline: bool) -> list[str]:
     return argv + ["/src"]
 
 
-def _semgrep_argv(langs: list[str]) -> list[str]:
+def _semgrep_argv(langs: list[str], rules_root: str = "/rules") -> list[str]:
     configs = sorted({SEMGREP_RULE_DIRS[lang] for lang in langs
                       if lang in SEMGREP_RULE_DIRS})
     argv = ["semgrep", "scan", "--metrics", "off", "--disable-version-check",
             "--json", "--output", "/out/semgrep.json",
             "--max-target-bytes", "5000000", "--timeout", "30"]
     for c in configs:
-        argv += ["--config", f"/rules/{c}"]
+        argv += ["--config", f"{rules_root}/{c}"]
     for d in sorted(SKIP_DIRS | NON_PRODUCT_DIRS):
         argv += ["--exclude", d]
     return argv + ["/src"]
@@ -280,8 +280,38 @@ SCANNERS = [
 ]
 
 
-def select(langs: Counter, lockfiles: set[str]) -> list[Scanner]:
-    return [s for s in SCANNERS if s.applies(langs, lockfiles)]
+# Which scanners each assessment mode runs. "quick" is for pull requests
+# and fast feedback; "comprehensive" adds deeper tools as they are added.
+MODES = {
+    "quick": {"semgrep", "osv-scanner", "gitleaks"},
+    "standard": None,          # every applicable scanner
+    "comprehensive": None,
+}
+
+MODE_EXPECTATIONS = {
+    "quick": "high- and medium-confidence rules only; typically under a minute "
+             "for a small project",
+    "standard": "every applicable scanner; typically a minute or two for a small "
+                "project, longer for large ones",
+    "comprehensive": "every scanner plus deeper analysis where available; the "
+                     "slowest mode",
+}
+
+
+def select(langs: Counter, lockfiles: set[str], mode: str = "standard") -> list[Scanner]:
+    if mode not in MODES:
+        raise ValueError(f"unknown mode {mode!r}; use one of {', '.join(MODES)}")
+    allowed = MODES[mode]
+    return [s for s in SCANNERS if s.applies(langs, lockfiles)
+            and (allowed is None or s.name in allowed)]
+
+
+def argv_for(s: Scanner, langs: list[str], mode: str, versions: dict | None) -> list[str]:
+    """The scanner's command for this mode. Quick mode uses the image's
+    reduced Semgrep rule set when the image has one."""
+    if s.name == "semgrep" and mode == "quick" and (versions or {}).get("quick_rules"):
+        return _semgrep_argv(langs, "/rules-quick")
+    return s.argv(langs)
 
 
 SEVERITY_ORDER = {"CRITICAL": 0, "ERROR": 1, "HIGH": 1, "WARNING": 2,

@@ -97,6 +97,7 @@ class Issue(BaseModel):
     remediation_source: Literal["fix-suggestion", "cwe-guidance", "generic"]
     outcome: Outcome = Outcome.needs_review
     basis: Literal["scanner", "ai", "human"] = "scanner"
+    human_note: str = ""
     package: str | None = None
     package_version: str | None = None
     advisories: list[str] = Field(default_factory=list)

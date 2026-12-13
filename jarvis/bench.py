@@ -455,7 +455,7 @@ def run_corpus(corpus: Path, out_dir: Path, scan_one, log=print,
 
 # --- history -------------------------------------------------------------
 
-HISTORY_KEYS = ("tp", "fp", "fn", "tn", "precision", "recall", "f1",
+HISTORY_KEYS = ("wall_seconds", "tp", "fp", "fn", "tn", "precision", "recall", "f1",
                 "false_positive_rate", "false_negative_rate", "findings",
                 "finding_precision", "duplicate_rate",
                 "unlabeled_findings", "total_scanner_seconds", "peak_memory_bytes")
@@ -463,15 +463,17 @@ HISTORY_KEYS = ("tp", "fp", "fn", "tn", "precision", "recall", "f1",
 
 def history_entry(result: dict, name: str, commit: str | None,
                   dataset: str = "dev", cache: str = "cold",
-                  source: str = "live", note: str = "") -> dict:
+                  source: str = "live", note: str = "", mode: str = "standard") -> dict:
     """A compact, committable record of one run. `dataset` is dev or holdout;
     `cache` is cold or cached; `source` is live (a real container run) or
     recorded (scored from saved scanner output). Different kinds are never
     compared with each other."""
-    o = overall_of(result)
+    o = dict(overall_of(result))
+    o.setdefault("wall_seconds", result.get("wall_seconds"))
     return {"schema": SCHEMA_VERSION, "name": name, "commit": commit,
             "recorded": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "dataset": dataset, "cache": cache, "source": source, "note": note,
+            "mode": mode, "benchmark": result.get("benchmark", "fixtures"),
             "layer": result.get("layer"),
             "overall": {k: o.get(k) for k in HISTORY_KEYS},
             "by_language": o.get("by_language") or result.get("by_language", {}),
@@ -498,7 +500,8 @@ def save_history(entry: dict, history_dir: Path) -> Path:
 
 def load_history(history_dir: Path, dataset: str | None = None,
                  cache: str | None = None, layer: str | None = None,
-                 source: str | None = None, complete: bool | None = None) -> list[dict]:
+                 source: str | None = None, complete: bool | None = None,
+                 mode: str | None = None, benchmark: str | None = None) -> list[dict]:
     entries = []
     for p in sorted(Path(history_dir).glob("*.json")):
         try:
@@ -509,7 +512,9 @@ def load_history(history_dir: Path, dataset: str | None = None,
                 (cache and e.get("cache") != cache) or \
                 (layer and e.get("layer") != layer) or \
                 (source and e.get("source", "live") != source) or \
-                (complete is not None and bool(e.get("complete")) != complete):
+                (complete is not None and bool(e.get("complete")) != complete) or \
+                (mode and e.get("mode", "standard") != mode) or \
+                (benchmark and e.get("benchmark", "fixtures") != benchmark):
             continue
         e["_file"] = p.name
         entries.append(e)

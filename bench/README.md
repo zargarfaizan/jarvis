@@ -60,6 +60,29 @@ jarvis bench score .jarvis bench/fixtures/python/expected.json --layer raw
 `bench run` scans once and scores both `raw` and `issues` (change with
 `--layers`), saves both to history, and prints them side by side.
 
+## External benchmark and holdout set
+
+```bash
+jarvis bench external benchmarkpython --dataset dev      # day-to-day
+jarvis bench external benchmarkpython --dataset holdout  # milestone ends only
+```
+
+OWASP BenchmarkPython (GPL-3.0, 1,230 labeled cases in 14 categories) is
+downloaded at run time, pinned to a commit, and never copied into Jarvis.
+Its cases are split by a hash of their name: about 4 in 5 go to **dev**,
+1 in 5 to **holdout**. The split can't be hand-picked and is the same
+everywhere. Tune only on dev; holdout is scored when a milestone merges
+and reported as is.
+
+## Cold and cached runs, and modes
+
+`--cache cold` (default) starts with empty caches. `--cache cached` warms
+them with one unscored pass, then measures a second. `--mode quick`
+benchmarks quick mode. Each is recorded separately in history and only
+compared with runs of the same kind (dataset, cache state, mode, layer,
+completeness). The benchmark never reads or writes your real memory, so
+your own triage verdicts can't change its score.
+
 ## Reading a result
 
 Every result has three parts, kept apart on purpose:

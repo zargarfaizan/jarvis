@@ -8,12 +8,13 @@ import shutil
 import time
 import uuid
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from jarvis import (auditlog, authz, cwe, environment, findings, fixes, sandbox,
                     scanners, scope, workspace)
 from jarvis.errors import JarvisError
+from jarvis.progress import Progress
 from jarvis.redact import redact
 from jarvis.config import Settings
 from jarvis.github import GitHub
@@ -51,9 +52,18 @@ class ScanReport:
     not_applicable: list[str] = field(default_factory=list)
     environment: dict = field(default_factory=dict)
     state: str = "complete"   # complete | incomplete | interrupted
+    mode: str = "standard"
+    not_in_mode: list[str] = field(default_factory=list)
+    metrics: dict = field(default_factory=dict)
+    # Memory (M3): which assessment this is, whether results were reused
+    # from an identical earlier run, and issues that disappeared since then.
+    assessment_id: str | None = None
+    reused_from: str | None = None
+    possibly_fixed: list = field(default_factory=list)
 
 
-def scan(repo: str, settings: Settings, gh: GitHub, log=print) -> ScanReport:
+def scan(repo: str, settings: Settings, gh: GitHub, log=print, mode: str = "standard",
+         use_cache: bool = True, resume_id: str | None = None) -> ScanReport:
     tdir = workspace.target_dir(settings.workdir, repo)
 
     log(f"[1/4] checking scope for {repo}")
@@ -78,12 +88,18 @@ def scan(repo: str, settings: Settings, gh: GitHub, log=print) -> ScanReport:
             f"scanner image {settings.sandbox.image} not found; "
             "run `jarvis setup` first")
 
-    log("[2/4] cloning (shallow, hooks off)")
+    log("[2/4] getting the code (shallow, hooks off)")
     clone_dir = tdir / "clone"
-    workspace.clone(repo, clone_dir)
+    if workspace.clone_or_reuse(repo, clone_dir):
+        log("      remote unchanged: reusing the existing clone")
 
-    report = run_scanners(repo, clone_dir, tdir / "scans", settings,
-                          runtime, log, decisions=decisions, audit=audit_log)
+    from jarvis import assess
+    log(f"      mode: {mode} ({scanners.MODE_EXPECTATIONS[mode]})")
+    report = assess.run(kind="scan", target=f"github:{repo.lower()}", name=repo,
+                        src_dir=clone_dir, scans_dir=tdir / "scans", settings=settings,
+                        runtime=runtime, decisions=decisions, audit_log=audit_log,
+                        mode=mode, use_cache=use_cache, resume_id=resume_id,
+                        args={"repo": repo, "mode": mode}, log=log)
     sugg = fixes.suggest(clone_dir, report.findings)
     if sugg.patches:
         fixes.write_patch(tdir / "autofix.patch", sugg.patches)
@@ -161,29 +177,43 @@ def record_osv_download(db_dir: Path, max_age_hours: int, ecosystems: set[str]) 
 
 def run_scanners(name: str, src_dir: Path, scans_dir: Path, settings: Settings,
                  runtime: str, log=print, step: str = "[3/4]",
-                 decisions: dict | None = None, audit=None) -> ScanReport:
+                 decisions: dict | None = None, audit=None, mode: str = "standard",
+                 image=None, done: set[str] | None = None,
+                 on_scanner=None, progress=None) -> ScanReport:
     """Run every applicable, authorized scanner over `src_dir` in the sandbox.
 
     Shared by `scan` (a cloned public repo) and `audit` (your own local
     checkout). `decisions` maps method ("static", "dependency") to an
     authz.Decision; a scanner whose method isn't allowed is reported as
-    skipped. Writes raw scanner output and summary.json to `scans_dir`.
+    skipped. `mode` picks the scanners (see scanners.MODES). `done` names
+    scanners whose output from an interrupted run is reused (resume);
+    `on_scanner(name, status)` is called after each one (checkpoints).
+    Writes raw scanner output and summary.json to `scans_dir`.
     """
+    done = done or set()
+    progress = progress or Progress(log=log)
     audit = audit or auditlog.NullLog()
     decisions = decisions or {}
     langs, lockfiles = scanners.detect(src_dir)
-    selected = scanners.select(langs, lockfiles)
+    selected = scanners.select(langs, lockfiles, mode)
     report = ScanReport(name, workspace.head_commit(src_dir), dict(langs),
                         sorted(lockfiles))
+    report.mode = mode
     if not selected:
         log("      no supported languages or lockfiles found")
 
-    report.not_applicable = [s.name for s in scanners.SCANNERS if s not in selected]
+    applicable = scanners.select(langs, lockfiles, "standard")
+    report.not_applicable = [s.name for s in scanners.SCANNERS if s not in applicable]
+    report.not_in_mode = [s.name for s in applicable if s not in selected]
     scans_dir.mkdir(parents=True, exist_ok=True)
-    info = sandbox.image_info(runtime, settings.sandbox)
+    info = image or sandbox.image_info(runtime, settings.sandbox)
     report.image_id, report.scanner_versions = info.id, info.versions or {}
     run_id = uuid.uuid4().hex[:12]
-    commands = {s.name: s.argv(list(langs)) for s in selected}
+    commands = {s.name: scanners.argv_for(s, list(langs), mode, info.versions)
+                for s in selected}
+    if mode == "quick" and not (info.versions or {}).get("quick_rules"):
+        log("      note: scanner image has no quick rule set; using all rules "
+            "(run `jarvis setup` to rebuild)")
     report.environment = environment.collect(runtime, settings, info, commands)
     for note in info.notes:
         log(f"      note: {note}")
@@ -193,6 +223,14 @@ def run_scanners(name: str, src_dir: Path, scans_dir: Path, settings: Settings,
             if stop_requested(settings):
                 raise Interrupted("stopped: a STOP file is in the work folder",
                                   "delete the STOP file to run again")
+            if s.name in done and (scans_dir / s.output).exists():
+                found = s.parse(scans_dir / s.output)
+                report.findings.extend(found)
+                report.statuses.append(ScannerStatus(s.name, "ok", len(found),
+                                                     online=s.online,
+                                                     detail="reused from the interrupted run"))
+                log(f"      {s.name}: reused from the interrupted run")
+                continue
             method = "dependency" if s.online else "static"
             decision = decisions.get(method)
             if decision is None or not decision.allowed:
@@ -218,14 +256,16 @@ def run_scanners(name: str, src_dir: Path, scans_dir: Path, settings: Settings,
             mode = ("lockfiles only, downloading vulnerability database" if online
                     else "lockfiles only, offline with cached database" if s.online
                     else "offline")
-            log(f"      {s.name} ({mode})")
             started = time.monotonic()
-            res = sandbox.run(runtime, settings.sandbox, src, scans_dir, argv,
-                              online=online,
-                              metrics_name=s.name if info.has_wrapper else None,
-                              decision=decision if not s.online or online
-                              else _offline_decision(decision),
-                              log=audit, run_id=run_id, mounts=mounts, env=env)
+            with progress.step(f"{s.name} ({mode})") as tick:
+                res = sandbox.run(runtime, settings.sandbox, src, scans_dir, argv,
+                                  online=online,
+                                  metrics_name=s.name if info.has_wrapper else None,
+                                  decision=decision if not s.online or online
+                                  else _offline_decision(decision),
+                                  log=audit, run_id=run_id, mounts=mounts, env=env)
+                tick["suffix"] = "" if res.returncode in s.ok_codes else \
+                    f" (exit {res.returncode})"
             elapsed = round(time.monotonic() - started, 2)
             out_path = scans_dir / s.output
             if s.stdout_to_output:
@@ -250,6 +290,8 @@ def run_scanners(name: str, src_dir: Path, scans_dir: Path, settings: Settings,
             report.statuses.append(ScannerStatus(s.name, "ok", len(found),
                                                  online=s.online,
                                                  duration_s=elapsed))
+            if on_scanner:
+                on_scanner(s.name, "ok")
     except (KeyboardInterrupt, Interrupted) as e:
         killed = sandbox.kill_run(runtime, run_id)
         report.state = "interrupted"
@@ -266,6 +308,33 @@ def run_scanners(name: str, src_dir: Path, scans_dir: Path, settings: Settings,
     return report
 
 
+def assessment_metrics(report: "ScanReport", scans_dir: Path) -> dict:
+    """Time, resources and outcome counts for `jarvis history`."""
+    per = {}
+    for st in report.statuses:
+        m = {}
+        f = scans_dir / f"{st.name}.metrics.json"
+        if f.exists():
+            try:
+                m = json.loads(f.read_text())
+            except (OSError, json.JSONDecodeError):
+                m = {}
+        per[st.name] = {"status": st.status, "seconds": st.duration_s,
+                        "peak_memory_bytes": m.get("peak_memory_bytes"),
+                        "cpu_seconds": m.get("cpu_seconds")}
+    sev, outcome = {}, {}
+    for i in report.issues:
+        sev[i.severity] = sev.get(i.severity, 0) + 1
+        o = i.outcome.value if hasattr(i.outcome, "value") else str(i.outcome)
+        outcome[o] = outcome.get(o, 0) + 1
+    secs = [v["seconds"] for v in per.values() if v["seconds"] is not None]
+    mem = [v["peak_memory_bytes"] for v in per.values() if v["peak_memory_bytes"]]
+    return {"scanner_seconds": round(sum(secs), 2) if secs else None,
+            "peak_memory_bytes": max(mem) if mem else None,
+            "scanners": per, "observations": len(report.findings),
+            "issues": len(report.issues), "by_severity": sev, "by_outcome": outcome}
+
+
 def _offline_decision(decision):
     """The cached-database dependency audit runs with no network, which is a
     static-style container; carry the dependency decision's target over."""
@@ -279,7 +348,20 @@ def _finish(report: ScanReport, src_dir: Path, scans_dir: Path) -> None:
     fixes.suggest(src_dir, report.findings)           # fills Finding.fix
     report.issues = findings.normalize(report.findings, src_dir, report.repo,
                                        report.commit, report.scanner_versions)
+    report.metrics = assessment_metrics(report, scans_dir)
     write_summary(scans_dir / "summary.json", report)
+
+
+def report_from_summary(data: dict) -> ScanReport:
+    """Rebuild a ScanReport from a saved summary.json (cache reuse, resume)."""
+    known = {f.name for f in fields(ScanReport)}
+    kwargs = {k: v for k, v in data.items() if k in known
+              and k not in ("statuses", "findings", "issues")}
+    report = ScanReport(**kwargs)
+    report.statuses = [ScannerStatus(**st) for st in data.get("statuses", [])]
+    report.findings = [scanners.Finding(**f) for f in data.get("findings", [])]
+    report.issues = [findings.Issue(**i) for i in data.get("issues", [])]
+    return report
 
 
 def write_summary(path: Path, report: ScanReport) -> None:

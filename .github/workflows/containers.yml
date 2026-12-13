@@ -21,7 +21,7 @@ concurrency:
 jobs:
   scanner-image:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,6 +46,34 @@ jobs:
             --history-dir bench/history -o bench/out | tee bench-output.txt
           cat "bench/out/ci-${{ github.run_number }}/results.md" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Cached benchmark (same corpus, warm caches)
+        run: |
+          jarvis bench run --name "ci-${{ github.run_number }}-cached" --cache cached \
+            --history-dir bench/history -o bench/out | tail -40
+
+      - name: Quick mode benchmark
+        run: |
+          jarvis bench run --name "ci-${{ github.run_number }}-quick" --mode quick \
+            --history-dir bench/history -o bench/out | tail -40
+
+      - name: External benchmark, dev set (OWASP BenchmarkPython)
+        run: |
+          jarvis bench external benchmarkpython --dataset dev \
+            --name "ci-${{ github.run_number }}" --history-dir bench/history -o bench/out \
+            | tee bench-external.txt | tail -60
+
+      - name: External benchmark, holdout set (milestone merges to main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          jarvis bench external benchmarkpython --dataset holdout \
+            --name "ci-${{ github.run_number }}" --history-dir bench/history -o bench/out \
+            | tail -60
+
+      - name: Interrupt a real scan, then resume it
+        run: |
+          python scripts/ci_interrupt_resume.py bench/fixtures/python resume-test
+          jarvis history | head -8
+
       - name: Print new history entries (to copy into bench/history)
         run: |
           git status --porcelain --untracked-files=all bench/history | awk '{print $2}' | \
@@ -53,7 +81,13 @@ jobs:
 
       - name: Second scan reuses the cached database offline; check isolation
         run: |
-          jarvis audit bench/fixtures/python --fail-on none -o second-scan
+          # Unchanged code: the earlier result is reused and no container starts.
+          n=$(python -c "import json,sys,os; print(sum(json.loads(l)['event']=='container' for l in open(os.path.expanduser('~/.local/state/jarvis/audit-log.jsonl')) if l.strip()))")
+          jarvis audit bench/fixtures/python --fail-on none -o cached-scan | tee cached.txt
+          grep -q "nothing changed since assessment" cached.txt
+          test "$n" -eq "$(python -c "import json,sys,os; print(sum(json.loads(l)['event']=='container' for l in open(os.path.expanduser('~/.local/state/jarvis/audit-log.jsonl')) if l.strip()))")"
+          # Forced rescan: the dependency audit must use the cached database offline.
+          jarvis audit bench/fixtures/python --no-cache --fail-on none -o second-scan
           python scripts/ci_check_isolation.py ~/.local/state/jarvis/audit-log.jsonl
           cp ~/.local/state/jarvis/audit-log.jsonl audit-log.jsonl
 

@@ -73,7 +73,9 @@ def cmd_check(args, settings) -> int:
 def cmd_scan(args, settings) -> int:
     repo = parse_repo(args.repo)
     try:
-        report = pipeline.scan(repo, settings, GitHub())
+        report = pipeline.scan(repo, settings, GitHub(), mode=args.mode,
+                               use_cache=not args.no_cache,
+                               resume_id=getattr(args, "resume_id", None))
     except pipeline.OutOfScope as e:
         print_scope(e.result)
         print("refusing to scan an out-of-scope repository", file=sys.stderr)
@@ -94,7 +96,10 @@ def cmd_audit(args, settings) -> int:
         # Fail before a long scan, not after it.
         raise ai.AIError(f"--ai-fix needs an API key in {ai.API_KEY_ENV}")
     report, findings = audit.audit(root, settings, out_dir,
-                                   changed_since=args.changed_since)
+                                   changed_since=args.changed_since,
+                                   mode=args.mode, use_cache=not args.no_cache,
+                                   resume_id=getattr(args, "resume_id", None),
+                                   meta={"fail_on": args.fail_on, "sarif": args.sarif})
     out_dir.mkdir(parents=True, exist_ok=True)
 
     sugg = fixes.suggest(root, findings)
@@ -157,30 +162,94 @@ def cmd_bench_score(args, settings) -> int:
     return 0
 
 
+def bench_settings(settings, out_dir: Path):
+    """The benchmark never reads or writes your real memory or caches: a
+    verdict you recorded on a fixture finding must not change the score."""
+    import copy
+    import shutil as _shutil
+    s = copy.deepcopy(settings)
+    private = out_dir / ".bench-state"
+    if private.exists():
+        _shutil.rmtree(private)
+    private.mkdir(parents=True)
+    s.memory_db = private / "memory.sqlite3"
+    s.osv_db_dir = private / "osv-db"
+    return s
+
+
 def cmd_bench_run(args, settings) -> int:
     out_dir = Path(args.output) / args.name
+    corpus = Path(getattr(args, "corpus", "bench/fixtures"))
+    bs = bench_settings(settings, out_dir)
+    mode = getattr(args, "mode", "standard")
+    cached = args.cache == "cached"
 
     def scan_one(app: Path, app_out: Path) -> None:
-        audit.audit(app, settings, app_out)
+        audit.audit(app, bs, app_out, mode=mode, use_cache=cached)
+
+    if cached:
+        # Warm every cache with one unscored pass; the scored pass below is
+        # the cached measurement.
+        print("[bench] warming caches (unscored pass)")
+        bench.scan_corpus(corpus, out_dir / ".warm", scan_one)
 
     # Scan once, score at every requested layer. By default both: `raw` is
     # what Jarvis reported before M1, `issues` is after merging, so the two
     # stay comparable on every run.
-    seconds = bench.scan_corpus(Path(args.corpus), out_dir, scan_one)
+    seconds = bench.scan_corpus(corpus, out_dir, scan_one)
     code = 0
     for layer in args.layers:
-        result = bench.score_corpus(Path(args.corpus), out_dir, layer, seconds)
+        result = bench.score_corpus(corpus, out_dir, layer, seconds)
         result["name"] = args.name
+        result["cache"] = args.cache
         name = "results.json" if layer == args.layers[-1] else f"results-{layer}.json"
         _write_bench(result, out_dir / name, bench.to_markdown)
         if not args.no_history:
             code = max(code, _record_history(result, args))
     if len(args.layers) > 1:
-        before = bench.score_corpus(Path(args.corpus), out_dir, args.layers[0], seconds)
-        after = bench.score_corpus(Path(args.corpus), out_dir, args.layers[-1], seconds)
+        before = bench.score_corpus(corpus, out_dir, args.layers[0], seconds)
+        after = bench.score_corpus(corpus, out_dir, args.layers[-1], seconds)
         print(f"# {args.layers[0]} vs {args.layers[-1]} on the same scan\n")
         print(bench.compare_markdown(bench.compare(before, after)))
     return code
+
+
+def cmd_bench_external(args, settings) -> int:
+    """Scan an independent benchmark once and score the dev and/or holdout
+    sets. Downloads the benchmark at run time; nothing is vendored."""
+    from jarvis import external
+    out_dir = Path(args.output) / args.name
+    src, files = external.prepare(args.benchmark, out_dir / "expected")
+    bs = bench_settings(settings, out_dir)
+    print(f"[bench] scanning {args.benchmark} at {external.BENCHMARKS[args.benchmark].commit[:12]}")
+    import time as _time
+    t0 = _time.monotonic()
+    audit.audit(src, bs, out_dir / "scan", mode=args.mode, use_cache=False)
+    secs = round(_time.monotonic() - t0, 2)
+    code = 0
+    datasets = ["dev", "holdout"] if args.dataset == "both" else [args.dataset]
+    for dataset in datasets:
+        for layer in args.layers:
+            result = bench.score_results(out_dir / "scan", files[dataset], layer)
+            result["wall_seconds"] = secs
+            result["name"] = f"{args.name}-{args.benchmark}"
+            result["benchmark"] = args.benchmark
+            fname = f"results-{dataset}-{layer}.json"
+            _write_bench(result, out_dir / fname, bench.to_markdown)
+            if not args.no_history:
+                ns = argparse.Namespace(history_dir=args.history_dir, dataset=dataset,
+                                        cache="cold", name=result["name"], mode=args.mode)
+                code = max(code, _record_history(result, ns))
+    return code
+
+
+def _mode_args(s) -> None:
+    from jarvis.scanners import MODES
+    s.add_argument("--mode", choices=list(MODES), default="standard",
+                   help="quick (PRs, high-confidence rules), standard (default), "
+                        "or comprehensive")
+    s.add_argument("--no-cache", action="store_true",
+                   help="rescan even if nothing changed since the last assessment")
 
 
 def _layers(value: str) -> list[str]:
@@ -199,11 +268,14 @@ def _record_history(result: dict, args) -> int:
     # change in recall.
     previous = bench.load_history(hdir, dataset=args.dataset, cache=args.cache,
                                   layer=result.get("layer"), source="live",
-                                  complete=bool(result.get("complete")))
+                                  complete=bool(result.get("complete")),
+                                  mode=getattr(args, "mode", "standard"),
+                                  benchmark=result.get("benchmark", "fixtures"))
     entry = bench.history_entry(result, args.name,
                                 (result.get("environment") or {}).get("jarvis", {})
                                 .get("commit") or workspace.head_commit(PROJECT_ROOT),
-                                dataset=args.dataset, cache=args.cache)
+                                dataset=args.dataset, cache=args.cache,
+                                mode=getattr(args, "mode", "standard"))
     path = bench.save_history(entry, hdir)
     print(f"history: saved {path}")
     cmp = bench.regression_against_history(result, previous)
@@ -287,6 +359,60 @@ def cmd_engagements(args, settings) -> int:
     return 0
 
 
+def cmd_triage(args, settings) -> int:
+    from jarvis import assess
+    m = assess.triage(settings, args.issue, args.status, args.note or "", args.target)
+    i = m["issue"]
+    where = f"{i['path']}:{i.get('start_line')}" if i.get("start_line") else i["path"]
+    print(f"{args.issue} ({i['title']}, {where}) in {m['target']}: {args.status}")
+    print("This verdict applies to every future assessment of that target, "
+          "matched by the issue's fingerprint.")
+    return 0
+
+
+def cmd_history(args, settings) -> int:
+    from jarvis import memory as mem_mod
+    target = args.target
+    if target and ":" not in target:
+        target = f"github:{target.lower()}" if "/" in target and not Path(target).exists() \
+            else f"local:{Path(target).resolve()}"
+    rows = mem_mod.Memory(settings.memory_path()).history(target, args.limit)
+    if not rows:
+        print("no assessments yet")
+        return 0
+    print("| Assessment | Target | Kind | Mode | State | Cache | Time | Issues | Fixed? |")
+    print("|:--|:--|:--|:--|:--|:--|--:|--:|--:|")
+    for r in rows:
+        m = r.get("metrics") or {}
+        secs = m.get("wall_seconds")
+        print(f"| {r['id']} | {r['target']} | {r['kind']} | {r['mode']} | {r['state']} | "
+              f"{m.get('cache', '')} | {'' if secs is None else f'{secs}s'} | "
+              f"{m.get('issues', '')} | {m.get('possibly_fixed', '')} |")
+    return 0
+
+
+def cmd_resume(args, settings) -> int:
+    from jarvis import memory as mem_mod
+    row = mem_mod.Memory(settings.memory_path()).get(args.assessment)
+    if not row:
+        raise JarvisError(f"no assessment {args.assessment}",
+                          "`jarvis history` lists assessments")
+    if row["state"] not in ("interrupted", "paused", "running"):
+        raise JarvisError(f"assessment {args.assessment} is {row['state']}; "
+                          "nothing to resume")
+    a = row.get("args") or {}
+    print(f"resuming {row['kind']} {row['target']} ({row['mode']} mode)")
+    ns = argparse.Namespace(mode=row["mode"], no_cache=True, resume_id=row["id"],
+                            fail_on=a.get("fail_on", "high"), sarif=a.get("sarif"),
+                            strict=False, ai_fix=False, ai_max=None)
+    if row["kind"] == "audit":
+        ns.path, ns.output = a["path"], a["out_dir"]
+        ns.changed_since = a.get("changed_since")
+        return cmd_audit(ns, settings)
+    ns.repo = a["repo"]
+    return cmd_scan(ns, settings)
+
+
 def cmd_doctor(args, settings) -> int:
     checks = doctor.run(settings)
     print(doctor.render(checks))
@@ -329,6 +455,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("scan", help="scope-check, clone and scan one repo")
     s.add_argument("repo", help="owner/repo or GitHub URL")
+    _mode_args(s)
     s.set_defaults(func=cmd_scan)
 
     s = sub.add_parser(
@@ -353,6 +480,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--ai-fix", action="store_true",
                    help="ask Claude for fix suggestions (needs ANTHROPIC_API_KEY; "
                         "sends short code excerpts, never secrets)")
+    _mode_args(s)
     s.add_argument("--ai-max", type=int, metavar="N",
                    help="most findings to send with --ai-fix "
                         "(default: [ai] max_findings, 10)")
@@ -376,13 +504,30 @@ def build_parser() -> argparse.ArgumentParser:
                    help="which labeled set this is; holdout runs are kept "
                         "separate (default: dev)")
     b.add_argument("--cache", choices=["cold", "cached"], default="cold",
-                   help="record whether caches were empty (cold) or warm; "
-                        "the two are never compared (default: cold)")
+                   help="cold: empty caches (default); cached: warm the caches "
+                        "with one unscored pass, then measure. The two are "
+                        "recorded separately and never compared")
+    b.add_argument("--mode", choices=["quick", "standard", "comprehensive"],
+                   default="standard", help="assessment mode to benchmark")
     b.add_argument("--history-dir", default="bench/history",
                    help="where run history is kept (default: bench/history)")
     b.add_argument("--no-history", action="store_true",
                    help="don't save or compare against history")
     b.set_defaults(func=cmd_bench_run)
+    b = bsub.add_parser("external", help="scan and score an independent benchmark "
+                                         "(downloaded at run time)")
+    b.add_argument("benchmark", choices=["benchmarkpython"])
+    b.add_argument("--dataset", choices=["dev", "holdout", "both"], default="dev",
+                   help="dev for day-to-day work; holdout only at milestone ends")
+    b.add_argument("--layers", type=_layers, default=["raw", "issues"])
+    b.add_argument("--mode", choices=["quick", "standard", "comprehensive"],
+                   default="standard")
+    b.add_argument("--name", default="ext")
+    b.add_argument("-o", "--output", default="bench/out")
+    b.add_argument("--history-dir", default="bench/history")
+    b.add_argument("--no-history", action="store_true")
+    b.set_defaults(func=cmd_bench_external)
+
     b = bsub.add_parser("history", help="list saved benchmark runs")
     b.add_argument("--history-dir", default="bench/history")
     b.add_argument("--dataset", choices=["dev", "holdout"])
@@ -408,6 +553,26 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("engagements", help="list your authorizations and whether "
                                            "they are still valid")
     s.set_defaults(func=cmd_engagements)
+
+    s = sub.add_parser("triage", help="record your verdict on an issue; it sticks "
+                                      "across future scans")
+    s.add_argument("issue", help="issue id from a report, e.g. J1a2b3c4d5e")
+    s.add_argument("--status", required=True,
+                   choices=["confirmed_vulnerability", "confirmed_false_positive",
+                            "accepted_risk", "remediated", "needs_review"])
+    s.add_argument("--note", help="why (kept with the verdict)")
+    s.add_argument("--target", help="only needed if the id exists in several targets")
+    s.set_defaults(func=cmd_triage)
+
+    s = sub.add_parser("history", help="past assessments with time, cache and "
+                                       "issue counts")
+    s.add_argument("target", nargs="?", help="owner/repo or a local folder")
+    s.add_argument("--limit", type=int, default=30)
+    s.set_defaults(func=cmd_history)
+
+    s = sub.add_parser("resume", help="finish an interrupted assessment")
+    s.add_argument("assessment", help="assessment id from `jarvis history`")
+    s.set_defaults(func=cmd_resume)
 
     s = sub.add_parser("doctor", help="check that everything Jarvis needs is "
                                       "installed and working")

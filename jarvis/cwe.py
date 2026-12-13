@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-VERSION = "2026-12-12"
+VERSION = "2026-12-13"
 
 # CWEs that describe a broad class rather than a specific flaw. A scanner
 # using one of these on the exact same line as a specific CWE is describing
@@ -217,6 +217,37 @@ FAMILIES = [
            "Verify the signature with a pinned algorithm before trusting claims.",
            "Send a token with a modified payload and assert it is rejected.",
            _ref("CWE-347")),
+    Family("ldap-injection", "LDAP injection", ("CWE-90",),
+           "Input in an LDAP filter can widen the search or bypass a login "
+           "check that uses the directory.",
+           "Escape input for LDAP filters (or use the library's filter "
+           "builder) and validate it against the expected format.",
+           "Search with `*)(uid=*))(|(uid=*` as the name and assert it matches "
+           "no more than the intended entry.",
+           _ref("CWE-90")),
+    Family("xpath-injection", "XPath injection", ("CWE-643",),
+           "Input in an XPath expression can read nodes the query wasn't meant "
+           "to reach.",
+           "Use parameterized XPath (variables) or strictly validate input "
+           "before building the expression.",
+           "Query with `' or '1'='1` and assert no extra nodes are returned.",
+           _ref("CWE-643")),
+    Family("trust-boundary", "Trust boundary violation", ("CWE-501",),
+           "Untrusted input stored alongside trusted data (for example in the "
+           "session) can later be relied on as if it were checked.",
+           "Validate input before storing it in trusted state, and keep "
+           "unvalidated values separate.",
+           "Store a crafted value through the request path and assert it is "
+           "rejected or kept out of trusted state.",
+           _ref("CWE-501")),
+    Family("insecure-cookie", "Insecure cookie", ("CWE-614", "CWE-1004"),
+           "Cookies without Secure or HttpOnly can be sent over plain HTTP or "
+           "read by scripts, exposing sessions.",
+           "Set Secure, HttpOnly and SameSite on cookies that carry anything "
+           "sensitive.",
+           "Assert the response's Set-Cookie header includes Secure, HttpOnly "
+           "and SameSite.",
+           _ref("CWE-614", "CWE-1004")),
     Family("missing-auth", "Missing authentication or authorization",
            ("CWE-285", "CWE-306", "CWE-862", "CWE-863", "CWE-639"),
            "Users can reach data or actions they shouldn't.",
