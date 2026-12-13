@@ -63,7 +63,8 @@ class ScanReport:
 
 
 def scan(repo: str, settings: Settings, gh: GitHub, log=print, mode: str = "standard",
-         use_cache: bool = True, resume_id: str | None = None) -> ScanReport:
+         use_cache: bool = True, resume_id: str | None = None,
+         review_provider: str | None = None) -> ScanReport:
     tdir = workspace.target_dir(settings.workdir, repo)
 
     log(f"[1/4] checking scope for {repo}")
@@ -99,7 +100,8 @@ def scan(repo: str, settings: Settings, gh: GitHub, log=print, mode: str = "stan
                         src_dir=clone_dir, scans_dir=tdir / "scans", settings=settings,
                         runtime=runtime, decisions=decisions, audit_log=audit_log,
                         mode=mode, use_cache=use_cache, resume_id=resume_id,
-                        args={"repo": repo, "mode": mode}, log=log)
+                        args={"repo": repo, "mode": mode, "review": review_provider},
+                        review_provider=review_provider, log=log)
     sugg = fixes.suggest(clone_dir, report.findings)
     if sugg.patches:
         fixes.write_patch(tdir / "autofix.patch", sugg.patches)

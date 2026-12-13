@@ -48,6 +48,32 @@ class AISettings:
 
 
 @dataclass
+class ReviewSettings:
+    # Independent AI review of findings (analyst, then challenger). Off
+    # unless you pass --review or set enabled = true, so a scan never uses
+    # your Claude quota by surprise.
+    enabled: bool = False
+    # none | claude_code (your own subscription, via the claude CLI) |
+    # local (an OpenAI-compatible server on localhost) | manual (review
+    # packs for an interactive session) | anthropic_api (paid, also needs
+    # allow_paid_api = true and ANTHROPIC_API_KEY).
+    provider: str = "none"
+    model: str = ""                  # empty: Claude Code's own default
+    batch_size: int = 3              # findings per call
+    max_findings: int = 25           # reviewed per run, most important first
+    max_chars: int = 120_000         # prompt text budget per run
+    context_chars: int = 6000        # context shown per finding
+    timeout_seconds: int = 300
+    local_base_url: str = "http://127.0.0.1:11434/v1"
+    local_model: str = "qwen2.5-coder:14b"
+    api_model: str = "claude-sonnet-5-5"
+    allow_paid_api: bool = False
+
+
+PROVIDERS = ("none", "claude_code", "local", "manual", "anthropic_api")
+
+
+@dataclass
 class Settings:
     workdir: Path = Path("work")
     # Defaults are in the user's own folders (see jarvis.paths).
@@ -58,6 +84,7 @@ class Settings:
     scope: ScopeSettings = field(default_factory=ScopeSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
     ai: AISettings = field(default_factory=AISettings)
+    review: ReviewSettings = field(default_factory=ReviewSettings)
 
     def engagements_path(self) -> Path:
         from jarvis import paths
@@ -107,10 +134,13 @@ def load(path: Path | None = None) -> Settings:
     _apply(settings.scope, data.pop("scope", {}), "scope")
     _apply(settings.sandbox, data.pop("sandbox", {}), "sandbox")
     _apply(settings.ai, data.pop("ai", {}), "ai")
+    _apply(settings.review, data.pop("review", {}), "review")
     if data:
         raise ValueError(f"unknown settings: {', '.join(sorted(data))}")
 
     if settings.sandbox.runtime not in {"auto", "docker", "podman"}:
         raise ValueError("[sandbox] runtime must be auto, docker or podman")
+    if settings.review.provider not in PROVIDERS:
+        raise ValueError("[review] provider must be one of " + ", ".join(PROVIDERS))
     settings.scope.denylist = [r.lower() for r in settings.scope.denylist]
     return settings

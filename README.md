@@ -243,6 +243,60 @@ Jarvis remembers past assessments in a small database in your own folder
   requests), `standard` (default, every scanner) or `comprehensive`.
 - **Live progress** shows the running scanner and elapsed time.
 
+## Independent AI review (optional)
+
+Off unless you ask. With `--review`, each important code finding goes
+through two separate passes: an **analyst** decides whether it is really
+exploitable here, then an independent **challenger** argues against that
+answer (it sees the verdict and reasons, not the confidence). The outcome
+comes from a fixed rule, not from the model:
+
+| Analyst | Challenger | Outcome |
+|:--|:--|:--|
+| vulnerable | agrees | suspected vulnerability |
+| not vulnerable | agrees | suspected false positive |
+| anything | disagrees or lacks information | needs review |
+
+- Every claim must quote a line Jarvis actually showed the model; any
+  claim it can't find there makes the finding "needs review".
+- Nothing is hidden or confirmed by AI. Suspected false positives stay in
+  the report and still count for `--fail-on`; only you confirm
+  (`jarvis triage`).
+- The model sees a context bundle (the function, imports, callers, nearby
+  checks, and a profile of the app), with secrets redacted, marked as
+  untrusted data. It gets no tools, no project settings, no MCP servers.
+
+```bash
+jarvis audit . --review                    # your own Claude Code subscription
+jarvis audit . --provider local            # a model on this machine (Ollama, LM Studio)
+jarvis audit . --provider manual           # writes review packs; no model is called
+```
+
+**Your account, never anyone else's.** `claude_code` runs the `claude` CLI
+you installed and signed in to yourself (`claude auth login`). Jarvis never
+reads, stores or copies credentials. It refuses to send anything if Claude
+Code is signed in with an API key or a cloud provider, strips
+`ANTHROPIC_API_KEY` and similar variables from the call, and stops if a
+session reports an API key source. A paid API provider exists but is off
+unless you set `allow_paid_api = true` under `[review]`.
+
+**Limits.** Reviews are cached by finding, code and prompt version, so an
+unchanged rerun makes no calls. A per-run budget (findings and characters)
+is checked before each call. If you hit your usage limit, finished reviews
+are kept, the assessment is marked paused, and `jarvis resume <id>` carries
+on later. Without Claude, everything else works and the report says the
+review was skipped.
+
+**Manual review packs.** `--provider manual` writes one pack per finding
+to `review-packs/`. Review them in your own Claude Code session with the
+skill in `integrations/claude-code/jarvis-review/`, then run `jarvis review
+import <folder>` and the same audit again with `--provider manual`.
+
+Accuracy of AI review with a real model has not been measured in this
+repository's CI (it has no Claude account by design). Measure it on your
+machine with `jarvis bench run --layers issues,reviewed --review-provider
+claude_code`, which uses your own quota.
+
 ## Health check
 
 ```bash

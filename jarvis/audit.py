@@ -89,7 +89,7 @@ def blocking(findings: list[scanners.Finding],
 def audit(path: Path, settings: Settings, out_dir: Path,
           changed_since: str | None = None, log=print, mode: str = "standard",
           use_cache: bool = True, resume_id: str | None = None,
-          meta: dict | None = None):
+          meta: dict | None = None, review_provider: str | None = None):
     """Run the scanners over a local checkout. Returns (report, findings),
     where `findings` is filtered to changed files when asked."""
     root = resolve_root(path)
@@ -117,8 +117,8 @@ def audit(path: Path, settings: Settings, out_dir: Path,
                         mode=mode, use_cache=use_cache, resume_id=resume_id,
                         args={"path": str(root), "out_dir": str(out_dir),
                               "changed_since": changed_since, "mode": mode,
-                              **(meta or {})},
-                        log=log)
+                              "review": review_provider, **(meta or {})},
+                        review_provider=review_provider, log=log)
     audit_log.write("report", target=f"local:{root}", path=str(out_dir),
                     state=report.state)
 
@@ -189,6 +189,7 @@ def write_report(path: Path, report: ScanReport,
         a = ai_by_finding.get(id(f))
         if a:
             lines.append(_ai_line(a))
+    lines += review_section(report)
     manual = [a for a in (ai_fixes or []) if a.patch and not a.applies]
     if manual or ai_skipped:
         lines += _ai_section(manual, ai_skipped or [])
@@ -200,6 +201,54 @@ def write_report(path: Path, report: ScanReport,
         "",
     ]
     path.write_text("\n".join(lines), encoding="utf-8")
+
+
+OUTCOME_LABEL = {
+    "suspected_vulnerability": "Suspected vulnerability (AI analyst and challenger agree)",
+    "suspected_false_positive": "Suspected false positive (AI analyst and challenger "
+                                "agree; still listed, a person decides)",
+    "needs_review": "Needs review (AI reviewers disagreed, lacked information, or their "
+                    "evidence could not be verified)",
+}
+
+
+def review_section(report: ScanReport) -> list[str]:
+    """The independent AI review, when one ran. Nothing here is verified;
+    every outcome is advisory and no finding is removed."""
+    m = (report.metrics or {}).get("ai_review")
+    if not m:
+        return []
+    out = ["", "## Independent AI review (unverified)", "",
+           f"Provider `{m['provider']}`" + (f", model `{m['model']}`" if m.get("model") else "")
+           + f"; {m['reviewed']} reviewed, {m['from_cache']} from earlier reviews, "
+           f"{m['not_reviewed_budget']} not reviewed (budget), "
+           f"{m['rejected_citations']} with unverifiable evidence (kept as needs review). "
+           f"Status: {m['status']}" + (f" ({m['reason']})" if m.get("reason") else "") + ".",
+           "", "AI outcomes are leads for a person. Only a person can confirm a "
+           "vulnerability or a false positive (`jarvis triage`)."]
+    if m["status"] == "paused":
+        out += ["", f"Review paused; continue with `jarvis resume {report.assessment_id}`."]
+    reviewed = [i for i in report.issues if (i.ai_review or {}).get("status") == "reviewed"]
+    for label in OUTCOME_LABEL:
+        group = [i for i in reviewed if i.outcome.value == label]
+        if not group:
+            continue
+        out += ["", f"### {OUTCOME_LABEL[label]}: {len(group)}", ""]
+        for i in group:
+            a = i.ai_review.get("analyst") or {}
+            c = i.ai_review.get("challenger") or {}
+            out.append(f"- `{i.id}` **{i.severity}** {i.title} at `{i.path}:{i.start_line}`")
+            if a:
+                out.append(f"  - Analyst ({a.get('verdict')}): "
+                           + redact(" ".join(str(a.get("reasoning", "")).split()))[:400])
+                for f in (a.get("facts") or [])[:4]:
+                    out.append(f"    - `{f['file']}:{f['line']}` {redact(f['claim'])[:160]}")
+            if c:
+                out.append(f"  - Challenger ({c.get('position')}): "
+                           + redact(" ".join(str(c.get("strongest_counterargument", "")).split()))[:400])
+            for prob in i.ai_review.get("verification_problems") or []:
+                out.append(f"  - Evidence check: {prob}")
+    return out
 
 
 def _ai_line(a) -> str:

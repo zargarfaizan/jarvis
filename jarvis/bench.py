@@ -123,8 +123,12 @@ def is_dependency(f: dict) -> bool:
 
 # What gets scored. "raw" is every scanner observation as reported;
 # "issues" is after normalization and merging (jarvis.findings). AI review
-# adds a third layer in M4, scored separately so its effect is visible.
-LAYERS = ("raw", "issues")
+# adds a third layer in M4, scored separately so its effect is visible:
+# "reviewed" leaves out issues the AI review marked as suspected false
+# positives (Jarvis still reports them; this measures what a reader who
+# trusted the AI would miss and be spared).
+LAYERS = ("raw", "issues", "reviewed")
+DEPRIORITIZED = {"suspected_false_positive", "confirmed_false_positive"}
 
 
 def observations(summary: dict, layer: str | None = None) -> tuple[str, list[dict]]:
@@ -138,12 +142,18 @@ def observations(summary: dict, layer: str | None = None) -> tuple[str, list[dic
     if summary.get("issues") is None:
         raise BenchError("these results have no merged issues (made by an older "
                          "Jarvis); score them with --layer raw")
+    items = summary["issues"]
+    if layer == "reviewed":
+        if not any(i.get("ai_review") for i in items) and items:
+            raise BenchError("these results have no AI review; run the benchmark "
+                             "with --review-provider to score the reviewed layer")
+        items = [i for i in items if i.get("outcome") not in DEPRIORITIZED]
     return layer, [{"tool": "+".join(i.get("scanners") or []),
                     "tools": i.get("scanners") or [],
                     "kind": i.get("kind"), "path": i.get("path"),
                     "line": i.get("start_line"), "rule": i.get("title"),
                     "extra": {"name": i.get("package")}}
-                   for i in summary["issues"]]
+                   for i in items]
 
 
 # --- scoring -------------------------------------------------------------
@@ -463,7 +473,8 @@ HISTORY_KEYS = ("wall_seconds", "tp", "fp", "fn", "tn", "precision", "recall", "
 
 def history_entry(result: dict, name: str, commit: str | None,
                   dataset: str = "dev", cache: str = "cold",
-                  source: str = "live", note: str = "", mode: str = "standard") -> dict:
+                  source: str = "live", note: str = "", mode: str = "standard",
+                  review: str | None = None) -> dict:
     """A compact, committable record of one run. `dataset` is dev or holdout;
     `cache` is cold or cached; `source` is live (a real container run) or
     recorded (scored from saved scanner output). Different kinds are never
@@ -474,7 +485,7 @@ def history_entry(result: dict, name: str, commit: str | None,
             "recorded": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "dataset": dataset, "cache": cache, "source": source, "note": note,
             "mode": mode, "benchmark": result.get("benchmark", "fixtures"),
-            "layer": result.get("layer"),
+            "layer": result.get("layer"), "review": review,
             "overall": {k: o.get(k) for k in HISTORY_KEYS},
             "by_language": o.get("by_language") or result.get("by_language", {}),
             "by_category": o.get("by_category") or result.get("by_category", {}),

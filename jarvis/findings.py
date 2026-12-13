@@ -98,6 +98,9 @@ class Issue(BaseModel):
     outcome: Outcome = Outcome.needs_review
     basis: Literal["scanner", "ai", "human"] = "scanner"
     human_note: str = ""
+    # The independent AI review (M4), when one ran: both stages' replies,
+    # verification problems, provider and prompt version. Advisory only.
+    ai_review: dict | None = None
     package: str | None = None
     package_version: str | None = None
     advisories: list[str] = Field(default_factory=list)

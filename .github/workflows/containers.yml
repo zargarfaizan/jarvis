@@ -91,6 +91,17 @@ jobs:
           python scripts/ci_check_isolation.py ~/.local/state/jarvis/audit-log.jsonl
           cp ~/.local/state/jarvis/audit-log.jsonl audit-log.jsonl
 
+      - name: AI review without Claude (skipped cleanly; manual packs written)
+        run: |
+          # No Claude Code on this runner by design: --review must be skipped
+          # with a message while the scan and report complete.
+          jarvis audit bench/fixtures/python --review --fail-on none -o review-none | tee review-none.txt
+          grep -q "AI review skipped" review-none.txt
+          grep -q "Status: unavailable" review-none/report.md
+          jarvis audit bench/fixtures/python --provider manual --fail-on none -o review-manual
+          ls review-manual/review-packs/*.pack.json | wc -l
+          test "$(ls review-manual/review-packs/*.pack.json | wc -l)" -gt 0
+
       - name: Refuses unauthorized dynamic testing
         run: |
           python - <<'PY'
