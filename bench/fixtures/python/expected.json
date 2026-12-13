@@ -559,8 +559,8 @@
       "kind": "dependency",
       "path": "requirements.txt",
       "package": "Flask",
-      "vulnerable": false,
-      "note": "no known advisories for 3.0.3 when labeled"
+      "vulnerable": true,
+      "note": "CVE-2026-27205 / GHSA-68rp-wp8r-4726 (missing Vary: Cookie, low severity) affects Flask <= 3.1.2. Originally labeled safe on 2026-12-12; corrected 2026-12-13 after the live CI run found it."
     },
     {
       "id": "dep-itsdangerous",
@@ -569,6 +569,15 @@
       "package": "itsdangerous",
       "vulnerable": false,
       "note": "no known advisories for 2.2.0 when labeled"
+    }
+  ],
+  "changes": [
+    {
+      "date": "2026-12-13",
+      "case": "dep-flask",
+      "from": "safe",
+      "to": "vulnerable",
+      "why": "label error: CVE-2026-27205 (published 2026-02-21) affects Flask <= 3.1.2"
     }
   ]
 }

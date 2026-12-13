@@ -46,6 +46,11 @@ jobs:
             --history-dir bench/history -o bench/out | tee bench-output.txt
           cat "bench/out/ci-${{ github.run_number }}/results.md" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Print new history entries (to copy into bench/history)
+        run: |
+          git status --porcelain --untracked-files=all bench/history | awk '{print $2}' | \
+          while read -r f; do echo "=== $f"; cat "$f"; echo; echo "=== end"; done
+
       - name: Dependency audit of Jarvis itself
         run: |
           mkdir -p self-deps
