@@ -22,18 +22,61 @@ answers in comments. A test enforces this.
 ```bash
 jarvis setup                                  # once, or after pulling scanner changes
 jarvis bench run --name baseline              # scans every fixture app (needs Docker or Podman)
-jarvis bench run --name after-change
-jarvis bench compare bench/out/baseline/results.json bench/out/after-change/results.json
+jarvis bench history                          # every saved run, live and recorded
+jarvis bench compare bench/out/a/results.json bench/out/b/results.json
 ```
 
 `compare` exits with code 1 if recall dropped or any previously found case
 is now missed, so it can gate a change.
+
+Every `bench run` is also saved to `bench/history/` (commit these files)
+and compared with the last comparable run: same dataset (`--dataset dev`
+or `holdout`), same cache state (`--cache cold` or `cached`) and same
+layer. A recall drop or newly missed case makes the run exit with code 1.
+`jarvis bench history` lists past runs. Results are broken down per
+language and per vulnerability category as well as overall.
 
 To score results you already have, without scanning:
 
 ```bash
 jarvis bench score path/to/.jarvis bench/fixtures/python/expected.json
 ```
+
+## Layers
+
+The same run can be scored at different stages, so each step's effect is
+visible on its own:
+
+| Layer | What is scored |
+|:--|:--|
+| `raw` | every scanner observation, as reported: what Jarvis reported before M1 |
+| `issues` | after normalization and merging into issues (M1) |
+| `reviewed` (M4) | after AI review labels, scored separately from scanner-only results |
+
+```bash
+jarvis bench score .jarvis bench/fixtures/python/expected.json --layer raw
+```
+
+`bench run` scans once and scores both `raw` and `issues` (change with
+`--layers`), saves both to history, and prints them side by side.
+
+## Reading a result
+
+Every result has three parts, kept apart on purpose:
+
+- **Scanner coverage** at the top: each scanner is `ok`, `failed`, `timed
+  out`, `not applicable` (no matching files) or `not recorded`. If any
+  scanner failed, the run is marked incomplete and the cases it covers are
+  *not assessed*.
+- **Detection accuracy**: whether real vulnerabilities were found and
+  safe code left alone, per labeled case.
+- **Report noise**: how many items a person has to read. Merging
+  duplicates improves this and **cannot** change detection accuracy.
+
+Each result also records the environment: Jarvis commit (and whether it
+had local changes), scanner and rule versions, image id, scanner commands
+and settings (with a hash), OS, architecture, CPUs, memory, Python and
+container runtime versions.
 
 ## What the numbers mean
 
@@ -75,6 +118,13 @@ need a real run because the recording environment had no network.
 | Python | 16 | 5 | 1 | 9 | 76.2% | 94.1% | 53.3% |
 | JavaScript / TypeScript | 8 | 2 | 4 | 7 | 80.0% | 66.7% | 33.3% |
 | Both | 24 | 7 | 5 | 16 | 77.4% | 82.8% | |
+
+After merging (layer `issues`), on the same recorded output: Python's
+duplicate rate drops from 53.3% to 22.2% and JavaScript's from 33.3% to 0%,
+with every case outcome unchanged. The remaining Python duplicates are
+different weakness families on the same case (for example Bandit maps
+`eval` to CWE-78 rather than CWE-95), which the merge rule deliberately
+does not paper over.
 
 What the baseline says:
 - **Python duplicates are high**: Semgrep and Bandit often flag the same

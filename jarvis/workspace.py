@@ -7,6 +7,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from jarvis.errors import JarvisError
+
 
 def target_dir(workdir: Path, repo: str) -> Path:
     return workdir / repo.replace("/", "__")
@@ -25,7 +27,8 @@ def clone(repo: str, dest: Path) -> None:
            f"https://github.com/{repo}.git", str(dest)]
     p = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=900)
     if p.returncode != 0:
-        raise RuntimeError(f"git clone failed: {p.stderr.strip()}")
+        raise JarvisError(f"git clone failed: {p.stderr.strip()}",
+                          "check the repository name and your network")
 
 
 def head_commit(clone_dir: Path) -> str | None:

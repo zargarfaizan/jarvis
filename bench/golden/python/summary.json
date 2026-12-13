@@ -43,6 +43,16 @@
       "message": "Detected subprocess function 'run' without a static string. If this data can be controlled by a malicious actor, it may be an instance of command injection. Audit the use of this call to ensure it is not controllable by an external resource. You may consider using 'shlex.escape()'.",
       "fix": "",
       "extra": {
+        "end_line": 8,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+        ],
+        "owasp": [
+          "A01:2017 - Injection",
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://stackoverflow.com/questions/3172470/actual-meaning-of-shell-true-in-subprocess",
           "https://docs.python.org/3/library/subprocess.html",
@@ -57,12 +67,21 @@
       "path": "app/commands.py",
       "line": 8,
       "message": "Found 'subprocess' function 'run' with 'shell=True'. This is dangerous because this call will spawn the command using a shell process. Doing so propagates current shell settings and variables, which makes it much easier for a malicious actor to execute commands. Use 'shell=False' instead.",
-      "fix": "",
+      "fix": "Semgrep autofix available in autofix.patch; review, then `git apply`.",
       "extra": {
+        "end_line": 8,
+        "confidence": "MEDIUM",
+        "cwe": [
+          "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+        ],
+        "owasp": [
+          "A01:2017 - Injection",
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "autofix": "False",
         "start_offset": 164,
         "end_offset": 168,
-        "end_line": 8,
         "references": [
           "https://stackoverflow.com/questions/3172470/actual-meaning-of-shell-true-in-subprocess",
           "https://docs.python.org/3/library/subprocess.html"
@@ -76,10 +95,13 @@
       "path": "app/commands.py",
       "line": 8,
       "message": "subprocess call with shell=True identified, security issue.",
-      "fix": "",
+      "fix": "Pass a list of arguments with shell=False; never build a shell string from input.",
       "extra": {
         "test_id": "B602",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b602_subprocess_popen_with_shell_equals_true.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b602_subprocess_popen_with_shell_equals_true.html",
+        "confidence": "HIGH",
+        "cwe": 78,
+        "end_line": 8
       }
     },
     {
@@ -91,6 +113,16 @@
       "message": "Found dynamic content used in a system call. This is dangerous if external data can reach this function call because it allows a malicious actor to execute commands. Use the 'subprocess' module instead, which is easier to use without accidentally exposing a command injection vulnerability.",
       "fix": "",
       "extra": {
+        "end_line": 16,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+        ],
+        "owasp": [
+          "A01:2017 - Injection",
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://semgrep.dev/docs/cheat-sheets/python-command-injection/"
         ]
@@ -103,10 +135,13 @@
       "path": "app/commands.py",
       "line": 16,
       "message": "Starting a process with a shell, possible injection detected, security issue.",
-      "fix": "",
+      "fix": "Use subprocess.run([...]) with a list instead of os.system or a shell string.",
       "extra": {
         "test_id": "B605",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b605_start_process_with_a_shell.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b605_start_process_with_a_shell.html",
+        "confidence": "HIGH",
+        "cwe": 78,
+        "end_line": 16
       }
     },
     {
@@ -116,10 +151,13 @@
       "path": "app/crypto.py",
       "line": 14,
       "message": "Use of weak MD5 hash for security. Consider usedforsecurity=False",
-      "fix": "",
+      "fix": "Use hashlib.sha256 (or usedforsecurity=False if this isn't security).",
       "extra": {
         "test_id": "B324",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html",
+        "confidence": "HIGH",
+        "cwe": 327,
+        "end_line": 14
       }
     },
     {
@@ -129,12 +167,21 @@
       "path": "app/crypto.py",
       "line": 30,
       "message": "Certificate verification has been explicitly disabled. This permits insecure connections to insecure servers. Re-enable certification validation.",
-      "fix": "",
+      "fix": "Semgrep autofix available in autofix.patch; review, then `git apply`.",
       "extra": {
+        "end_line": 30,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-295: Improper Certificate Validation"
+        ],
+        "owasp": [
+          "A03:2017 - Sensitive Data Exposure",
+          "A07:2021 - Identification and Authentication Failures",
+          "A07:2025 - Authentication Failures"
+        ],
         "autofix": "requests.get(url, verify=True, timeout=10)",
         "start_offset": 550,
         "end_offset": 593,
-        "end_line": 30,
         "references": [
           "https://stackoverflow.com/questions/41740361/is-it-safe-to-disable-ssl-certificate-verification-in-pythonss-requests-lib"
         ]
@@ -147,10 +194,13 @@
       "path": "app/crypto.py",
       "line": 30,
       "message": "Call to requests with verify=False disabling SSL certificate checks, security issue.",
-      "fix": "",
+      "fix": "Remove verify=False so TLS certificates are checked.",
       "extra": {
         "test_id": "B501",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b501_request_with_no_cert_validation.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b501_request_with_no_cert_validation.html",
+        "confidence": "HIGH",
+        "cwe": 295,
+        "end_line": 30
       }
     },
     {
@@ -162,6 +212,16 @@
       "message": "Avoiding SQL string concatenation: untrusted input concatenated with raw SQL query can result in SQL Injection. In order to execute raw query safely, prepared statement should be used. SQLAlchemy provides TextualSQL to easily used prepared statement with named parameters. For complex SQL composition, use SQL Expression Language or Schema Definition Language. In most cases, SQLAlchemy ORM will be a better option.",
       "fix": "",
       "extra": {
+        "end_line": 15,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+        ],
+        "owasp": [
+          "A01:2017 - Injection",
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-textual-sql",
           "https://www.tutorialspoint.com/sqlalchemy/sqlalchemy_quick_guide.htm",
@@ -178,6 +238,16 @@
       "message": "Avoiding SQL string concatenation: untrusted input concatenated with raw SQL query can result in SQL Injection. In order to execute raw query safely, prepared statement should be used. SQLAlchemy provides TextualSQL to easily used prepared statement with named parameters. For complex SQL composition, use SQL Expression Language or Schema Definition Language. In most cases, SQLAlchemy ORM will be a better option.",
       "fix": "",
       "extra": {
+        "end_line": 29,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+        ],
+        "owasp": [
+          "A01:2017 - Injection",
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-textual-sql",
           "https://www.tutorialspoint.com/sqlalchemy/sqlalchemy_quick_guide.htm",
@@ -194,6 +264,16 @@
       "message": "Avoiding SQL string concatenation: untrusted input concatenated with raw SQL query can result in SQL Injection. In order to execute raw query safely, prepared statement should be used. SQLAlchemy provides TextualSQL to easily used prepared statement with named parameters. For complex SQL composition, use SQL Expression Language or Schema Definition Language. In most cases, SQLAlchemy ORM will be a better option.",
       "fix": "",
       "extra": {
+        "end_line": 36,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+        ],
+        "owasp": [
+          "A01:2017 - Injection",
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-textual-sql",
           "https://www.tutorialspoint.com/sqlalchemy/sqlalchemy_quick_guide.htm",
@@ -210,10 +290,19 @@
       "message": "Detected a possible YAML deserialization vulnerability. `yaml.unsafe_load`, `yaml.Loader`, `yaml.CLoader`, and `yaml.UnsafeLoader` are all known to be unsafe methods of deserializing YAML. An attacker with control over the YAML input could create special YAML input that allows the attacker to run arbitrary Python code. This would allow the attacker to steal files, download and install malware, or otherwise take over the machine. Use `yaml.safe_load` or `yaml.SafeLoader` instead.",
       "fix": "",
       "extra": {
+        "end_line": 12,
+        "confidence": "MEDIUM",
+        "cwe": [
+          "CWE-502: Deserialization of Untrusted Data"
+        ],
+        "owasp": [
+          "A08:2017 - Insecure Deserialization",
+          "A08:2021 - Software and Data Integrity Failures",
+          "A08:2025 - Software or Data Integrity Failures"
+        ],
         "autofix": "yaml.load(text, Loader=yaml.Loader)",
         "start_offset": 164,
         "end_offset": 199,
-        "end_line": 12,
         "references": [
           "https://github.com/yaml/pyyaml/wiki/PyYAML-yaml.load(input)-Deprecation",
           "https://nvd.nist.gov/vuln/detail/CVE-2017-18342"
@@ -229,6 +318,15 @@
       "message": "Data from request is passed to redirect(). This is an open redirect and could be exploited. Consider using 'url_for()' to generate links to known locations. If you must use a URL to unknown pages, consider using 'urlparse()' or similar and checking if the 'netloc' property is the same as your site's host name. See the references for more information.",
       "fix": "",
       "extra": {
+        "end_line": 27,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"
+        ],
+        "owasp": [
+          "A01:2021 - Broken Access Control",
+          "A01:2025 - Broken Access Control"
+        ],
         "references": [
           "https://flask-login.readthedocs.io/en/latest/#login-example",
           "https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html#dangerous-url-redirect-example-1",
@@ -245,6 +343,15 @@
       "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request. See https://owasp.org/www-community/attacks/Server_Side_Request_Forgery to learn more about SSRF vulnerabilities.",
       "fix": "",
       "extra": {
+        "end_line": 33,
+        "confidence": "MEDIUM",
+        "cwe": [
+          "CWE-918: Server-Side Request Forgery (SSRF)"
+        ],
+        "owasp": [
+          "A10:2021 - Server-Side Request Forgery (SSRF)",
+          "A01:2025 - Broken Access Control"
+        ],
         "references": [
           "https://owasp.org/www-community/attacks/Server_Side_Request_Forgery"
         ]
@@ -259,6 +366,15 @@
       "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request.",
       "fix": "",
       "extra": {
+        "end_line": 33,
+        "confidence": "MEDIUM",
+        "cwe": [
+          "CWE-918: Server-Side Request Forgery (SSRF)"
+        ],
+        "owasp": [
+          "A10:2021 - Server-Side Request Forgery (SSRF)",
+          "A01:2025 - Broken Access Control"
+        ],
         "references": [
           "https://owasp.org/www-community/attacks/Server_Side_Request_Forgery"
         ]
@@ -273,6 +389,15 @@
       "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request. See https://owasp.org/www-community/attacks/Server_Side_Request_Forgery to learn more about SSRF vulnerabilities.",
       "fix": "",
       "extra": {
+        "end_line": 41,
+        "confidence": "MEDIUM",
+        "cwe": [
+          "CWE-918: Server-Side Request Forgery (SSRF)"
+        ],
+        "owasp": [
+          "A10:2021 - Server-Side Request Forgery (SSRF)",
+          "A01:2025 - Broken Access Control"
+        ],
         "references": [
           "https://owasp.org/www-community/attacks/Server_Side_Request_Forgery"
         ]
@@ -287,6 +412,15 @@
       "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request.",
       "fix": "",
       "extra": {
+        "end_line": 41,
+        "confidence": "MEDIUM",
+        "cwe": [
+          "CWE-918: Server-Side Request Forgery (SSRF)"
+        ],
+        "owasp": [
+          "A10:2021 - Server-Side Request Forgery (SSRF)",
+          "A01:2025 - Broken Access Control"
+        ],
         "references": [
           "https://owasp.org/www-community/attacks/Server_Side_Request_Forgery"
         ]
@@ -302,7 +436,10 @@
       "fix": "",
       "extra": {
         "test_id": "B201",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b201_flask_debug_true.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b201_flask_debug_true.html",
+        "confidence": "MEDIUM",
+        "cwe": 94,
+        "end_line": 45
       }
     },
     {
@@ -314,6 +451,16 @@
       "message": "Detected MD5 hash algorithm which is considered insecure. MD5 is not collision resistant and is therefore not suitable as a cryptographic signature. Use SHA256 or SHA3 instead.",
       "fix": "",
       "extra": {
+        "end_line": 14,
+        "confidence": "MEDIUM",
+        "cwe": [
+          "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"
+        ],
+        "owasp": [
+          "A03:2017 - Sensitive Data Exposure",
+          "A02:2021 - Cryptographic Failures",
+          "A04:2025 - Cryptographic Failures"
+        ],
         "references": [
           "https://www.schneier.com/blog/archives/2012/10/when_will_we_se.html",
           "https://www.trendmicro.com/vinfo/us/security/news/vulnerabilities-and-exploits/sha-1-collision-signals-the-end-of-the-algorithm-s-viability",
@@ -330,6 +477,16 @@
       "message": "It looks like MD5 is used as a password hash. MD5 is not considered a secure password hash because it can be cracked by an attacker in a short amount of time. Use a suitable password hashing function such as scrypt. You can use `hashlib.scrypt`.",
       "fix": "",
       "extra": {
+        "end_line": 14,
+        "confidence": "MEDIUM",
+        "cwe": [
+          "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"
+        ],
+        "owasp": [
+          "A03:2017 - Sensitive Data Exposure",
+          "A02:2021 - Cryptographic Failures",
+          "A04:2025 - Cryptographic Failures"
+        ],
         "references": [
           "https://tools.ietf.org/html/rfc6151",
           "https://crypto.stackexchange.com/questions/44151/how-does-the-flame-malware-take-advantage-of-md5-collision",
@@ -346,6 +503,16 @@
       "message": "Detected possible formatted SQL query. Use parameterized queries instead.",
       "fix": "",
       "extra": {
+        "end_line": 15,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+        ],
+        "owasp": [
+          "A01:2017 - Injection",
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://stackoverflow.com/questions/775296/mysql-parameterized-queries"
         ]
@@ -358,10 +525,13 @@
       "path": "app/db.py",
       "line": 15,
       "message": "Possible SQL injection vector through string-based query construction.",
-      "fix": "",
+      "fix": "Use parameterized queries (placeholders) instead of building SQL with strings.",
       "extra": {
         "test_id": "B608",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+        "confidence": "MEDIUM",
+        "cwe": 89,
+        "end_line": 15
       }
     },
     {
@@ -371,10 +541,13 @@
       "path": "app/db.py",
       "line": 28,
       "message": "Possible SQL injection vector through string-based query construction.",
-      "fix": "",
+      "fix": "Use parameterized queries (placeholders) instead of building SQL with strings.",
       "extra": {
         "test_id": "B608",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+        "confidence": "LOW",
+        "cwe": 89,
+        "end_line": 28
       }
     },
     {
@@ -386,6 +559,16 @@
       "message": "Detected possible formatted SQL query. Use parameterized queries instead.",
       "fix": "",
       "extra": {
+        "end_line": 36,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+        ],
+        "owasp": [
+          "A01:2017 - Injection",
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://stackoverflow.com/questions/775296/mysql-parameterized-queries"
         ]
@@ -398,10 +581,13 @@
       "path": "app/db.py",
       "line": 36,
       "message": "Possible SQL injection vector through string-based query construction.",
-      "fix": "",
+      "fix": "Use parameterized queries (placeholders) instead of building SQL with strings.",
       "extra": {
         "test_id": "B608",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+        "confidence": "MEDIUM",
+        "cwe": 89,
+        "end_line": 36
       }
     },
     {
@@ -411,10 +597,13 @@
       "path": "app/files.py",
       "line": 24,
       "message": "Use of insecure and deprecated function (mktemp).",
-      "fix": "",
+      "fix": "Use tempfile.mkstemp() or NamedTemporaryFile() instead of mktemp().",
       "extra": {
         "test_id": "B306",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b306-mktemp-q"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b306-mktemp-q",
+        "confidence": "HIGH",
+        "cwe": 377,
+        "end_line": 24
       }
     },
     {
@@ -424,10 +613,13 @@
       "path": "app/serialization.py",
       "line": 12,
       "message": "Use of unsafe yaml load. Allows instantiation of arbitrary objects. Consider yaml.safe_load().",
-      "fix": "",
+      "fix": "Use yaml.safe_load() instead of yaml.load().",
       "extra": {
         "test_id": "B506",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b506_yaml_load.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b506_yaml_load.html",
+        "confidence": "HIGH",
+        "cwe": 20,
+        "end_line": 12
       }
     },
     {
@@ -439,6 +631,16 @@
       "message": "Avoid using `pickle`, which is known to lead to code execution vulnerabilities. When unpickling, the serialized data could be manipulated to run arbitrary code. Instead, consider serializing the relevant data as JSON or a similar text-based serialization format.",
       "fix": "",
       "extra": {
+        "end_line": 20,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-502: Deserialization of Untrusted Data"
+        ],
+        "owasp": [
+          "A08:2017 - Insecure Deserialization",
+          "A08:2021 - Software and Data Integrity Failures",
+          "A08:2025 - Software or Data Integrity Failures"
+        ],
         "references": [
           "https://docs.python.org/3/library/pickle.html"
         ]
@@ -451,10 +653,13 @@
       "path": "app/serialization.py",
       "line": 20,
       "message": "Pickle and modules that wrap it can be unsafe when used to deserialize untrusted data, possible security issue.",
-      "fix": "",
+      "fix": "Don't unpickle untrusted data; use JSON or a schema-validated format.",
       "extra": {
         "test_id": "B301",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b301-pickle"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b301-pickle",
+        "confidence": "HIGH",
+        "cwe": 502,
+        "end_line": 20
       }
     },
     {
@@ -466,6 +671,15 @@
       "message": "Detected the use of eval(). eval() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.",
       "fix": "",
       "extra": {
+        "end_line": 28,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')"
+        ],
+        "owasp": [
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://owasp.org/Top10/A03_2021-Injection"
         ]
@@ -478,10 +692,13 @@
       "path": "app/serialization.py",
       "line": 28,
       "message": "Use of possibly insecure function - consider using safer ast.literal_eval.",
-      "fix": "",
+      "fix": "Use ast.literal_eval() for data, or avoid eval() entirely.",
       "extra": {
         "test_id": "B307",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b307-eval"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b307-eval",
+        "confidence": "HIGH",
+        "cwe": 78,
+        "end_line": 28
       }
     },
     {
@@ -493,6 +710,15 @@
       "message": "Found a template created with string formatting. This is susceptible to server-side template injection and cross-site scripting attacks.",
       "fix": "",
       "extra": {
+        "end_line": 16,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-96: Improper Neutralization of Directives in Statically Saved Code ('Static Code Injection')"
+        ],
+        "owasp": [
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://nvisium.com/blog/2016/03/09/exploring-ssti-in-flask-jinja2.html"
         ]
@@ -507,6 +733,16 @@
       "message": "Detected user input flowing into a manually constructed HTML string. You may be accidentally bypassing secure methods of rendering HTML by manually constructing HTML and this could create a cross-site scripting vulnerability, which could let attackers steal sensitive user data. To be sure this is safe, check that the HTML is rendered safely. Otherwise, use templates (`django.shortcuts.render`) which will safely render HTML instead.",
       "fix": "",
       "extra": {
+        "end_line": 16,
+        "confidence": "MEDIUM",
+        "cwe": [
+          "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+        ],
+        "owasp": [
+          "A07:2017 - Cross-Site Scripting (XSS)",
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://docs.djangoproject.com/en/3.2/topics/http/shortcuts/#render",
           "https://docs.djangoproject.com/en/3.2/topics/security/#cross-site-scripting-xss-protection"
@@ -522,6 +758,16 @@
       "message": "Detected user input flowing into a manually constructed HTML string. You may be accidentally bypassing secure methods of rendering HTML by manually constructing HTML and this could create a cross-site scripting vulnerability, which could let attackers steal sensitive user data. To be sure this is safe, check that the HTML is rendered safely. Otherwise, use templates (`flask.render_template`) which will safely render HTML instead.",
       "fix": "",
       "extra": {
+        "end_line": 16,
+        "confidence": "MEDIUM",
+        "cwe": [
+          "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+        ],
+        "owasp": [
+          "A07:2017 - Cross-Site Scripting (XSS)",
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://flask.palletsprojects.com/en/2.0.x/security/#cross-site-scripting-xss"
         ]
@@ -536,6 +782,15 @@
       "message": "Found a template created with string formatting. This is susceptible to server-side template injection and cross-site scripting attacks.",
       "fix": "",
       "extra": {
+        "end_line": 22,
+        "confidence": "LOW",
+        "cwe": [
+          "CWE-96: Improper Neutralization of Directives in Statically Saved Code ('Static Code Injection')"
+        ],
+        "owasp": [
+          "A03:2021 - Injection",
+          "A05:2025 - Injection"
+        ],
         "references": [
           "https://nvisium.com/blog/2016/03/09/exploring-ssti-in-flask-jinja2.html"
         ]
@@ -548,10 +803,13 @@
       "path": "app/web.py",
       "line": 33,
       "message": "Call to requests without timeout",
-      "fix": "",
+      "fix": "Pass timeout= to the request so a slow server can't hang the process.",
       "extra": {
         "test_id": "B113",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b113_request_without_timeout.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b113_request_without_timeout.html",
+        "confidence": "LOW",
+        "cwe": 400,
+        "end_line": 33
       }
     },
     {
@@ -563,6 +821,15 @@
       "message": "Running flask app with host 0.0.0.0 could expose the server publicly.",
       "fix": "",
       "extra": {
+        "end_line": 45,
+        "confidence": "HIGH",
+        "cwe": [
+          "CWE-668: Exposure of Resource to Wrong Sphere"
+        ],
+        "owasp": [
+          "A01:2021 - Broken Access Control",
+          "A01:2025 - Broken Access Control"
+        ],
         "references": [
           "https://owasp.org/Top10/A01_2021-Broken_Access_Control"
         ]
@@ -577,6 +844,12 @@
       "message": "Detected Flask app with debug=True. Do not deploy to production with this flag enabled as it will leak sensitive information. Instead, consider using Flask configuration variables or setting 'debug' using system environment variables.",
       "fix": "",
       "extra": {
+        "end_line": 45,
+        "confidence": "HIGH",
+        "cwe": [
+          "CWE-489: Active Debug Code"
+        ],
+        "owasp": "A06:2017 - Security Misconfiguration",
         "references": [
           "https://labs.detectify.com/2015/10/02/how-patreon-got-hacked-publicly-exposed-werkzeug-debugger/"
         ]
@@ -589,10 +862,13 @@
       "path": "app/web.py",
       "line": 45,
       "message": "Possible binding to all interfaces.",
-      "fix": "",
+      "fix": "Bind to 127.0.0.1 or a configured interface instead of 0.0.0.0.",
       "extra": {
         "test_id": "B104",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html",
+        "confidence": "MEDIUM",
+        "cwe": 605,
+        "end_line": 45
       }
     },
     {
@@ -605,7 +881,10 @@
       "fix": "",
       "extra": {
         "test_id": "B404",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b404-import-subprocess"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b404-import-subprocess",
+        "confidence": "HIGH",
+        "cwe": 78,
+        "end_line": 4
       }
     },
     {
@@ -615,10 +894,13 @@
       "path": "app/commands.py",
       "line": 12,
       "message": "Starting a process with a partial executable path",
-      "fix": "",
+      "fix": "Call the program by its full path so PATH can't redirect it.",
       "extra": {
         "test_id": "B607",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b607_start_process_with_partial_path.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b607_start_process_with_partial_path.html",
+        "confidence": "HIGH",
+        "cwe": 78,
+        "end_line": 12
       }
     },
     {
@@ -628,10 +910,13 @@
       "path": "app/commands.py",
       "line": 12,
       "message": "subprocess call - check for execution of untrusted input.",
-      "fix": "",
+      "fix": "Make sure every argument is trusted or validated; keep shell=False.",
       "extra": {
         "test_id": "B603",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
+        "confidence": "HIGH",
+        "cwe": 78,
+        "end_line": 12
       }
     },
     {
@@ -641,10 +926,13 @@
       "path": "app/commands.py",
       "line": 20,
       "message": "Starting a process with a partial executable path",
-      "fix": "",
+      "fix": "Call the program by its full path so PATH can't redirect it.",
       "extra": {
         "test_id": "B607",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b607_start_process_with_partial_path.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b607_start_process_with_partial_path.html",
+        "confidence": "HIGH",
+        "cwe": 78,
+        "end_line": 20
       }
     },
     {
@@ -654,10 +942,13 @@
       "path": "app/commands.py",
       "line": 20,
       "message": "subprocess call with shell=True seems safe, but may be changed in the future, consider rewriting without shell",
-      "fix": "",
+      "fix": "Pass a list of arguments with shell=False; never build a shell string from input.",
       "extra": {
         "test_id": "B602",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b602_subprocess_popen_with_shell_equals_true.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b602_subprocess_popen_with_shell_equals_true.html",
+        "confidence": "HIGH",
+        "cwe": 78,
+        "end_line": 20
       }
     },
     {
@@ -666,11 +957,14 @@
       "severity": "LOW",
       "path": "app/crypto.py",
       "line": 10,
-      "message": "Possible hardcoded password: 'fixture-not-a-real-password-7f3a'",
-      "fix": "",
+      "message": "Possible hardcoded password: 'fixt\u2026[redacted 32 chars]'",
+      "fix": "Move the secret to an environment variable or secret store, and rotate it.",
       "extra": {
         "test_id": "B105",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
+        "confidence": "MEDIUM",
+        "cwe": 259,
+        "end_line": 10
       }
     },
     {
@@ -680,10 +974,13 @@
       "path": "app/crypto.py",
       "line": 22,
       "message": "Standard pseudo-random generators are not suitable for security/cryptographic purposes.",
-      "fix": "",
+      "fix": "Use the secrets module for tokens, passwords and anything security-related.",
       "extra": {
         "test_id": "B311",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b311-random"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b311-random",
+        "confidence": "HIGH",
+        "cwe": 330,
+        "end_line": 22
       }
     },
     {
@@ -696,7 +993,10 @@
       "fix": "",
       "extra": {
         "test_id": "B403",
-        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b403-import-pickle"
+        "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b403-import-pickle",
+        "confidence": "HIGH",
+        "cwe": 502,
+        "end_line": 6
       }
     }
   ],
@@ -707,5 +1007,1841 @@
     "osv-scanner": "2.0.0",
     "semgrep-rules": "8eb1ac1eaf0926a8b0434a68552f74edcda40db4"
   },
-  "image_id": null
+  "image_id": null,
+  "issues": [
+    {
+      "model_version": 1,
+      "id": "J3672865c74",
+      "fingerprint": "3672865c74f258729f7a1b60",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/commands.py",
+      "start_line": 8,
+      "end_line": 8,
+      "title": "OS command injection",
+      "category": "command-injection",
+      "cwe": [
+        "CWE-78"
+      ],
+      "severity": "high",
+      "confidence": "high",
+      "scanners": [
+        "semgrep",
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.lang.security.audit.dangerous-subprocess-use-audit",
+          "message": "Detected subprocess function 'run' without a static string. If this data can be controlled by a malicious actor, it may be an instance of command injection. Audit the use of this call to ensure it is not controllable by an external resource. You may consider using 'shlex.escape()'.",
+          "severity": "high",
+          "confidence": "low",
+          "line": 8,
+          "cwe": [
+            "CWE-78"
+          ]
+        },
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.lang.security.audit.subprocess-shell-true",
+          "message": "Found 'subprocess' function 'run' with 'shell=True'. This is dangerous because this call will spawn the command using a shell process. Doing so propagates current shell settings and variables, which makes it much easier for a malicious actor to execute commands. Use 'shell=False' instead.",
+          "severity": "high",
+          "confidence": "medium",
+          "line": 8,
+          "cwe": [
+            "CWE-78"
+          ]
+        },
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B602 subprocess_popen_with_shell_equals_true",
+          "message": "subprocess call with shell=True identified, security issue.",
+          "severity": "high",
+          "confidence": "high",
+          "line": 8,
+          "cwe": [
+            "CWE-78"
+          ]
+        }
+      ],
+      "code_excerpt": "    return subprocess.run(f\"ping -c 1 {host}\", shell=True, capture_output=True)",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/78.html",
+        "https://stackoverflow.com/questions/3172470/actual-meaning-of-shell-true-in-subprocess",
+        "https://docs.python.org/3/library/subprocess.html",
+        "https://docs.python.org/3/library/shlex.html",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b602_subprocess_popen_with_shell_equals_true.html"
+      ],
+      "impact": "Input that reaches a shell can run arbitrary commands with the application's privileges.",
+      "remediation": "Semgrep autofix available in autofix.patch; review, then `git apply`. Pass a list of arguments with shell=False; never build a shell string from input.",
+      "regression_test": "Pass a value like `x; touch /tmp/pwned` and assert no file is created and the command fails safely.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J1ad92240dd",
+      "fingerprint": "1ad92240dd97936efd52f817",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/commands.py",
+      "start_line": 16,
+      "end_line": 16,
+      "title": "OS command injection",
+      "category": "command-injection",
+      "cwe": [
+        "CWE-78"
+      ],
+      "severity": "high",
+      "confidence": "high",
+      "scanners": [
+        "semgrep",
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.lang.security.audit.dangerous-system-call-audit",
+          "message": "Found dynamic content used in a system call. This is dangerous if external data can reach this function call because it allows a malicious actor to execute commands. Use the 'subprocess' module instead, which is easier to use without accidentally exposing a command injection vulnerability.",
+          "severity": "high",
+          "confidence": "low",
+          "line": 16,
+          "cwe": [
+            "CWE-78"
+          ]
+        },
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B605 start_process_with_a_shell",
+          "message": "Starting a process with a shell, possible injection detected, security issue.",
+          "severity": "high",
+          "confidence": "high",
+          "line": 16,
+          "cwe": [
+            "CWE-78"
+          ]
+        }
+      ],
+      "code_excerpt": "    return os.system(\"tar czf /backups/backup.tgz \" + path)",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/78.html",
+        "https://semgrep.dev/docs/cheat-sheets/python-command-injection/",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b605_start_process_with_a_shell.html"
+      ],
+      "impact": "Input that reaches a shell can run arbitrary commands with the application's privileges.",
+      "remediation": "Use subprocess.run([...]) with a list instead of os.system or a shell string.",
+      "regression_test": "Pass a value like `x; touch /tmp/pwned` and assert no file is created and the command fails safely.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Jd68fd4f3bc",
+      "fingerprint": "d68fd4f3bcd3764f5223d5bb",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/crypto.py",
+      "start_line": 14,
+      "end_line": 14,
+      "title": "Weak or unsuitable hashing",
+      "category": "weak-hash",
+      "cwe": [
+        "CWE-327"
+      ],
+      "severity": "high",
+      "confidence": "high",
+      "scanners": [
+        "bandit",
+        "semgrep"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B324 hashlib",
+          "message": "Use of weak MD5 hash for security. Consider usedforsecurity=False",
+          "severity": "high",
+          "confidence": "high",
+          "line": 14,
+          "cwe": [
+            "CWE-327"
+          ]
+        },
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.lang.security.insecure-hash-algorithm-md5",
+          "message": "Detected MD5 hash algorithm which is considered insecure. MD5 is not collision resistant and is therefore not suitable as a cryptographic signature. Use SHA256 or SHA3 instead.",
+          "severity": "medium",
+          "confidence": "medium",
+          "line": 14,
+          "cwe": [
+            "CWE-327"
+          ]
+        },
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.lang.security.audit.md5-used-as-password",
+          "message": "It looks like MD5 is used as a password hash. MD5 is not considered a secure password hash because it can be cracked by an attacker in a short amount of time. Use a suitable password hashing function such as scrypt. You can use `hashlib.scrypt`.",
+          "severity": "medium",
+          "confidence": "medium",
+          "line": 14,
+          "cwe": [
+            "CWE-327"
+          ]
+        }
+      ],
+      "code_excerpt": "    return hashlib.md5(password.encode()).hexdigest()",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/327.html",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html",
+        "https://www.schneier.com/blog/archives/2012/10/when_will_we_se.html",
+        "https://www.trendmicro.com/vinfo/us/security/news/vulnerabilities-and-exploits/sha-1-collision-signals-the-end-of-the-algorithm-s-viability",
+        "http://2012.sharcs.org/slides/stevens.pdf",
+        "https://tools.ietf.org/html/rfc6151",
+        "https://crypto.stackexchange.com/questions/44151/how-does-the-flame-malware-take-advantage-of-md5-collision",
+        "https://pycryptodome.readthedocs.io/en/latest/src/hash/sha3_256.html",
+        "https://cwe.mitre.org/data/definitions/916.html"
+      ],
+      "impact": "Fast or broken hashes let attackers crack stored passwords or forge integrity checks.",
+      "remediation": "Use hashlib.sha256 (or usedforsecurity=False if this isn't security).",
+      "regression_test": "Assert stored password hashes use the chosen algorithm and that two hashes of the same password differ (salted).",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Je2c9d60983",
+      "fingerprint": "e2c9d609830947ced4d0a27d",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/crypto.py",
+      "start_line": 30,
+      "end_line": 30,
+      "title": "Disabled certificate validation",
+      "category": "tls-verification",
+      "cwe": [
+        "CWE-295"
+      ],
+      "severity": "high",
+      "confidence": "high",
+      "scanners": [
+        "semgrep",
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.requests.security.disabled-cert-validation",
+          "message": "Certificate verification has been explicitly disabled. This permits insecure connections to insecure servers. Re-enable certification validation.",
+          "severity": "high",
+          "confidence": "low",
+          "line": 30,
+          "cwe": [
+            "CWE-295"
+          ]
+        },
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B501 request_with_no_cert_validation",
+          "message": "Call to requests with verify=False disabling SSL certificate checks, security issue.",
+          "severity": "high",
+          "confidence": "high",
+          "line": 30,
+          "cwe": [
+            "CWE-295"
+          ]
+        }
+      ],
+      "code_excerpt": "    return requests.get(url, verify=False, timeout=10).json()",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/295.html",
+        "https://stackoverflow.com/questions/41740361/is-it-safe-to-disable-ssl-certificate-verification-in-pythonss-requests-lib",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b501_request_with_no_cert_validation.html"
+      ],
+      "impact": "Without certificate checks, anyone on the network path can read or change the traffic.",
+      "remediation": "Semgrep autofix available in autofix.patch; review, then `git apply`. Remove verify=False so TLS certificates are checked.",
+      "regression_test": "Point the client at a server with a self-signed certificate and assert the request fails.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Jf6adb84f88",
+      "fingerprint": "f6adb84f884e707cbcba968b",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/serialization.py",
+      "start_line": 12,
+      "end_line": 12,
+      "title": "Unsafe deserialization",
+      "category": "deserialization",
+      "cwe": [
+        "CWE-502",
+        "CWE-20"
+      ],
+      "severity": "high",
+      "confidence": "high",
+      "scanners": [
+        "semgrep",
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.lang.security.deserialization.avoid-pyyaml-load",
+          "message": "Detected a possible YAML deserialization vulnerability. `yaml.unsafe_load`, `yaml.Loader`, `yaml.CLoader`, and `yaml.UnsafeLoader` are all known to be unsafe methods of deserializing YAML. An attacker with control over the YAML input could create special YAML input that allows the attacker to run arbitrary Python code. This would allow the attacker to steal files, download and install malware, or otherwise take over the machine. Use `yaml.safe_load` or `yaml.SafeLoader` instead.",
+          "severity": "high",
+          "confidence": "medium",
+          "line": 12,
+          "cwe": [
+            "CWE-502"
+          ]
+        },
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B506 yaml_load",
+          "message": "Use of unsafe yaml load. Allows instantiation of arbitrary objects. Consider yaml.safe_load().",
+          "severity": "medium",
+          "confidence": "high",
+          "line": 12,
+          "cwe": [
+            "CWE-20"
+          ]
+        }
+      ],
+      "code_excerpt": "    return yaml.load(text, Loader=yaml.Loader)",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/502.html",
+        "https://github.com/yaml/pyyaml/wiki/PyYAML-yaml.load(input)-Deprecation",
+        "https://nvd.nist.gov/vuln/detail/CVE-2017-18342",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b506_yaml_load.html"
+      ],
+      "impact": "Deserializing attacker-controlled data with a code-capable format (pickle, full YAML) can run arbitrary code.",
+      "remediation": "Use yaml.safe_load() instead of yaml.load().",
+      "regression_test": "Feed a payload that would construct an object or call a function and assert it is rejected.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J435874c7fe",
+      "fingerprint": "435874c7fe09de3400308d3f",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/db.py",
+      "start_line": 15,
+      "end_line": 15,
+      "title": "SQL injection",
+      "category": "sql-injection",
+      "cwe": [
+        "CWE-89"
+      ],
+      "severity": "high",
+      "confidence": "medium",
+      "scanners": [
+        "semgrep",
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+          "message": "Avoiding SQL string concatenation: untrusted input concatenated with raw SQL query can result in SQL Injection. In order to execute raw query safely, prepared statement should be used. SQLAlchemy provides TextualSQL to easily used prepared statement with named parameters. For complex SQL composition, use SQL Expression Language or Schema Definition Language. In most cases, SQLAlchemy ORM will be a better option.",
+          "severity": "high",
+          "confidence": "low",
+          "line": 15,
+          "cwe": [
+            "CWE-89"
+          ]
+        },
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.lang.security.audit.formatted-sql-query",
+          "message": "Detected possible formatted SQL query. Use parameterized queries instead.",
+          "severity": "medium",
+          "confidence": "low",
+          "line": 15,
+          "cwe": [
+            "CWE-89"
+          ]
+        },
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B608 hardcoded_sql_expressions",
+          "message": "Possible SQL injection vector through string-based query construction.",
+          "severity": "medium",
+          "confidence": "medium",
+          "line": 15,
+          "cwe": [
+            "CWE-89"
+          ]
+        }
+      ],
+      "code_excerpt": "    cur.execute(f\"SELECT id, name, email FROM users WHERE name = '{name}'\")",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/89.html",
+        "https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-textual-sql",
+        "https://www.tutorialspoint.com/sqlalchemy/sqlalchemy_quick_guide.htm",
+        "https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-more-specific-text-with-table-expression-literal-column-and-expression-column",
+        "https://stackoverflow.com/questions/775296/mysql-parameterized-queries",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html"
+      ],
+      "impact": "An attacker who controls part of the query can read, change or delete data, and sometimes run commands on the database server.",
+      "remediation": "Use parameterized queries (placeholders) instead of building SQL with strings.",
+      "regression_test": "Call the code with a value like `' OR '1'='1` and assert it matches nothing (or raises), and that a normal value still works.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Jc750cf68e8",
+      "fingerprint": "c750cf68e890a88296add473",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/db.py",
+      "start_line": 36,
+      "end_line": 36,
+      "title": "SQL injection",
+      "category": "sql-injection",
+      "cwe": [
+        "CWE-89"
+      ],
+      "severity": "high",
+      "confidence": "medium",
+      "scanners": [
+        "semgrep",
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+          "message": "Avoiding SQL string concatenation: untrusted input concatenated with raw SQL query can result in SQL Injection. In order to execute raw query safely, prepared statement should be used. SQLAlchemy provides TextualSQL to easily used prepared statement with named parameters. For complex SQL composition, use SQL Expression Language or Schema Definition Language. In most cases, SQLAlchemy ORM will be a better option.",
+          "severity": "high",
+          "confidence": "low",
+          "line": 36,
+          "cwe": [
+            "CWE-89"
+          ]
+        },
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.lang.security.audit.formatted-sql-query",
+          "message": "Detected possible formatted SQL query. Use parameterized queries instead.",
+          "severity": "medium",
+          "confidence": "low",
+          "line": 36,
+          "cwe": [
+            "CWE-89"
+          ]
+        },
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B608 hardcoded_sql_expressions",
+          "message": "Possible SQL injection vector through string-based query construction.",
+          "severity": "medium",
+          "confidence": "medium",
+          "line": 36,
+          "cwe": [
+            "CWE-89"
+          ]
+        }
+      ],
+      "code_excerpt": "    return conn.execute(f\"SELECT id, name FROM users ORDER BY {column}\").fetchall()",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/89.html",
+        "https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-textual-sql",
+        "https://www.tutorialspoint.com/sqlalchemy/sqlalchemy_quick_guide.htm",
+        "https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-more-specific-text-with-table-expression-literal-column-and-expression-column",
+        "https://stackoverflow.com/questions/775296/mysql-parameterized-queries",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html"
+      ],
+      "impact": "An attacker who controls part of the query can read, change or delete data, and sometimes run commands on the database server.",
+      "remediation": "Use parameterized queries (placeholders) instead of building SQL with strings.",
+      "regression_test": "Call the code with a value like `' OR '1'='1` and assert it matches nothing (or raises), and that a normal value still works.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J0bd053accb",
+      "fingerprint": "0bd053accb5f5eb7e97c0632",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/web.py",
+      "start_line": 32,
+      "end_line": 33,
+      "title": "Server-side request forgery",
+      "category": "ssrf",
+      "cwe": [
+        "CWE-918"
+      ],
+      "severity": "high",
+      "confidence": "medium",
+      "scanners": [
+        "semgrep"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.django.security.injection.ssrf.ssrf-injection-requests",
+          "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request. See https://owasp.org/www-community/attacks/Server_Side_Request_Forgery to learn more about SSRF vulnerabilities.",
+          "severity": "high",
+          "confidence": "medium",
+          "line": 32,
+          "cwe": [
+            "CWE-918"
+          ]
+        },
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.flask.security.injection.ssrf-requests",
+          "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request.",
+          "severity": "high",
+          "confidence": "medium",
+          "line": 33,
+          "cwe": [
+            "CWE-918"
+          ]
+        }
+      ],
+      "code_excerpt": "    url = request.args[\"url\"]\n    return requests.get(url).text",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/918.html",
+        "https://owasp.org/www-community/attacks/Server_Side_Request_Forgery"
+      ],
+      "impact": "The server can be made to call internal services or cloud metadata endpoints on the attacker's behalf.",
+      "remediation": "Allow only known destinations (host allowlist), block internal address ranges, and set a timeout.",
+      "regression_test": "Request `http://169.254.169.254/` and `http://localhost/` and assert both are refused.",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J57ccd36d62",
+      "fingerprint": "57ccd36d62a6c4df45ab31e2",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/web.py",
+      "start_line": 38,
+      "end_line": 41,
+      "title": "Server-side request forgery",
+      "category": "ssrf",
+      "cwe": [
+        "CWE-918"
+      ],
+      "severity": "high",
+      "confidence": "medium",
+      "scanners": [
+        "semgrep"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.django.security.injection.ssrf.ssrf-injection-requests",
+          "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request. See https://owasp.org/www-community/attacks/Server_Side_Request_Forgery to learn more about SSRF vulnerabilities.",
+          "severity": "high",
+          "confidence": "medium",
+          "line": 38,
+          "cwe": [
+            "CWE-918"
+          ]
+        },
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.flask.security.injection.ssrf-requests",
+          "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request.",
+          "severity": "high",
+          "confidence": "medium",
+          "line": 41,
+          "cwe": [
+            "CWE-918"
+          ]
+        }
+      ],
+      "code_excerpt": "    url = request.args[\"url\"]\n    if urlparse(url).hostname not in ALLOWED_FETCH_HOSTS:\n        return \"host not allowed\", 400\n    return requests.get(url, timeout=5).text",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/918.html",
+        "https://owasp.org/www-community/attacks/Server_Side_Request_Forgery"
+      ],
+      "impact": "The server can be made to call internal services or cloud metadata endpoints on the attacker's behalf.",
+      "remediation": "Allow only known destinations (host allowlist), block internal address ranges, and set a timeout.",
+      "regression_test": "Request `http://169.254.169.254/` and `http://localhost/` and assert both are refused.",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Jf69673d177",
+      "fingerprint": "f69673d1779a21d06e02bf45",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/web.py",
+      "start_line": 45,
+      "end_line": 45,
+      "title": "Code or template injection",
+      "category": "code-injection",
+      "cwe": [
+        "CWE-94"
+      ],
+      "severity": "high",
+      "confidence": "medium",
+      "scanners": [
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B201 flask_debug_true",
+          "message": "A Flask app appears to be run with debug=True, which exposes the Werkzeug debugger and allows the execution of arbitrary code.",
+          "severity": "high",
+          "confidence": "medium",
+          "line": 45,
+          "cwe": [
+            "CWE-94"
+          ]
+        }
+      ],
+      "code_excerpt": "    app.run(host=\"0.0.0.0\", debug=True)",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/94.html",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b201_flask_debug_true.html",
+        "https://cwe.mitre.org/data/definitions/1336.html"
+      ],
+      "impact": "Input evaluated as code or as a template can run arbitrary code inside the application.",
+      "remediation": "Don't evaluate input. Parse data with a data-only parser (JSON, `ast.literal_eval`), and pass input to templates as variables, never as part of the template text.",
+      "regression_test": "Pass `{{7*7}}` or `__import__('os')` and assert it is treated as plain text (no `49`, no import).",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Ja3e2be1e59",
+      "fingerprint": "a3e2be1e596066adcd282a5f",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/db.py",
+      "start_line": 29,
+      "end_line": 29,
+      "title": "SQL injection",
+      "category": "sql-injection",
+      "cwe": [
+        "CWE-89"
+      ],
+      "severity": "high",
+      "confidence": "low",
+      "scanners": [
+        "semgrep"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+          "message": "Avoiding SQL string concatenation: untrusted input concatenated with raw SQL query can result in SQL Injection. In order to execute raw query safely, prepared statement should be used. SQLAlchemy provides TextualSQL to easily used prepared statement with named parameters. For complex SQL composition, use SQL Expression Language or Schema Definition Language. In most cases, SQLAlchemy ORM will be a better option.",
+          "severity": "high",
+          "confidence": "low",
+          "line": 29,
+          "cwe": [
+            "CWE-89"
+          ]
+        }
+      ],
+      "code_excerpt": "    return conn.execute(query).fetchall()",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/89.html",
+        "https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-textual-sql",
+        "https://www.tutorialspoint.com/sqlalchemy/sqlalchemy_quick_guide.htm",
+        "https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-more-specific-text-with-table-expression-literal-column-and-expression-column"
+      ],
+      "impact": "An attacker who controls part of the query can read, change or delete data, and sometimes run commands on the database server.",
+      "remediation": "Pass values as query parameters (placeholders) instead of building the SQL string. If an identifier such as a column name must vary, pick it from a fixed allowlist.",
+      "regression_test": "Call the code with a value like `' OR '1'='1` and assert it matches nothing (or raises), and that a normal value still works.",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J15c8f8952c",
+      "fingerprint": "15c8f8952c3b3d37c97176bf",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/web.py",
+      "start_line": 27,
+      "end_line": 27,
+      "title": "Open redirect",
+      "category": "open-redirect",
+      "cwe": [
+        "CWE-601"
+      ],
+      "severity": "high",
+      "confidence": "low",
+      "scanners": [
+        "semgrep"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.flask.security.open-redirect",
+          "message": "Data from request is passed to redirect(). This is an open redirect and could be exploited. Consider using 'url_for()' to generate links to known locations. If you must use a URL to unknown pages, consider using 'urlparse()' or similar and checking if the 'netloc' property is the same as your site's host name. See the references for more information.",
+          "severity": "high",
+          "confidence": "low",
+          "line": 27,
+          "cwe": [
+            "CWE-601"
+          ]
+        }
+      ],
+      "code_excerpt": "    return redirect(request.args.get(\"next\", \"/\"))",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/601.html",
+        "https://flask-login.readthedocs.io/en/latest/#login-example",
+        "https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html#dangerous-url-redirect-example-1",
+        "https://docs.python.org/3/library/urllib.parse.html#url-parsing"
+      ],
+      "impact": "Links on your domain can send users to a phishing site.",
+      "remediation": "Redirect only to relative paths or to an allowlist of hosts.",
+      "regression_test": "Pass `https://evil.example` and `//evil.example` as the target and assert the redirect stays on your site.",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Jac0febebf6",
+      "fingerprint": "ac0febebf6682a6acfd812d5",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/files.py",
+      "start_line": 24,
+      "end_line": 24,
+      "title": "Insecure temporary file",
+      "category": "insecure-temp-file",
+      "cwe": [
+        "CWE-377"
+      ],
+      "severity": "medium",
+      "confidence": "high",
+      "scanners": [
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B306 blacklist",
+          "message": "Use of insecure and deprecated function (mktemp).",
+          "severity": "medium",
+          "confidence": "high",
+          "line": 24,
+          "cwe": [
+            "CWE-377"
+          ]
+        }
+      ],
+      "code_excerpt": "    return tempfile.mktemp(suffix=\".upload\")",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/377.html",
+        "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b306-mktemp-q"
+      ],
+      "impact": "A predictable temp path can be pre-created or swapped by another local user.",
+      "remediation": "Use tempfile.mkstemp() or NamedTemporaryFile() instead of mktemp().",
+      "regression_test": "Assert the code creates its temp file through the safe API.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Jeacbcf0b39",
+      "fingerprint": "eacbcf0b39db273464b3d718",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/serialization.py",
+      "start_line": 20,
+      "end_line": 20,
+      "title": "Unsafe deserialization",
+      "category": "deserialization",
+      "cwe": [
+        "CWE-502"
+      ],
+      "severity": "medium",
+      "confidence": "high",
+      "scanners": [
+        "semgrep",
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.lang.security.deserialization.avoid-pickle",
+          "message": "Avoid using `pickle`, which is known to lead to code execution vulnerabilities. When unpickling, the serialized data could be manipulated to run arbitrary code. Instead, consider serializing the relevant data as JSON or a similar text-based serialization format.",
+          "severity": "medium",
+          "confidence": "low",
+          "line": 20,
+          "cwe": [
+            "CWE-502"
+          ]
+        },
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B301 blacklist",
+          "message": "Pickle and modules that wrap it can be unsafe when used to deserialize untrusted data, possible security issue.",
+          "severity": "medium",
+          "confidence": "high",
+          "line": 20,
+          "cwe": [
+            "CWE-502"
+          ]
+        }
+      ],
+      "code_excerpt": "    return pickle.loads(base64.b64decode(cookie_value))",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/502.html",
+        "https://docs.python.org/3/library/pickle.html",
+        "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b301-pickle"
+      ],
+      "impact": "Deserializing attacker-controlled data with a code-capable format (pickle, full YAML) can run arbitrary code.",
+      "remediation": "Don't unpickle untrusted data; use JSON or a schema-validated format.",
+      "regression_test": "Feed a payload that would construct an object or call a function and assert it is rejected.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J0b18558e22",
+      "fingerprint": "0b18558e2271c3bcfbf94d66",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/serialization.py",
+      "start_line": 28,
+      "end_line": 28,
+      "title": "OS command injection",
+      "category": "command-injection",
+      "cwe": [
+        "CWE-78"
+      ],
+      "severity": "medium",
+      "confidence": "high",
+      "scanners": [
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B307 blacklist",
+          "message": "Use of possibly insecure function - consider using safer ast.literal_eval.",
+          "severity": "medium",
+          "confidence": "high",
+          "line": 28,
+          "cwe": [
+            "CWE-78"
+          ]
+        }
+      ],
+      "code_excerpt": "    return eval(expression)",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/78.html",
+        "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b307-eval"
+      ],
+      "impact": "Input that reaches a shell can run arbitrary commands with the application's privileges.",
+      "remediation": "Use ast.literal_eval() for data, or avoid eval() entirely.",
+      "regression_test": "Pass a value like `x; touch /tmp/pwned` and assert no file is created and the command fails safely.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J4fd55de7be",
+      "fingerprint": "4fd55de7be1067fdb30e73e5",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/web.py",
+      "start_line": 45,
+      "end_line": 45,
+      "title": "Service exposed on all interfaces",
+      "category": "network-exposure",
+      "cwe": [
+        "CWE-668",
+        "CWE-605"
+      ],
+      "severity": "medium",
+      "confidence": "high",
+      "scanners": [
+        "semgrep",
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.flask.security.audit.avoid_app_run_with_bad_host",
+          "message": "Running flask app with host 0.0.0.0 could expose the server publicly.",
+          "severity": "medium",
+          "confidence": "high",
+          "line": 45,
+          "cwe": [
+            "CWE-668"
+          ]
+        },
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B104 hardcoded_bind_all_interfaces",
+          "message": "Possible binding to all interfaces.",
+          "severity": "medium",
+          "confidence": "medium",
+          "line": 45,
+          "cwe": [
+            "CWE-605"
+          ]
+        }
+      ],
+      "code_excerpt": "    app.run(host=\"0.0.0.0\", debug=True)",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/668.html",
+        "https://cwe.mitre.org/data/definitions/605.html",
+        "https://owasp.org/Top10/A01_2021-Broken_Access_Control",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html",
+        "https://cwe.mitre.org/data/definitions/1327.html"
+      ],
+      "impact": "Binding to every interface can expose an internal service to the network.",
+      "remediation": "Bind to 127.0.0.1 or a configured interface instead of 0.0.0.0.",
+      "regression_test": "Assert the default bind address is local.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J6bab70b44e",
+      "fingerprint": "6bab70b44eafa58736c64f73",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/web.py",
+      "start_line": 45,
+      "end_line": 45,
+      "title": "Debug mode in production",
+      "category": "debug-exposure",
+      "cwe": [
+        "CWE-489"
+      ],
+      "severity": "medium",
+      "confidence": "high",
+      "scanners": [
+        "semgrep"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.flask.security.audit.debug-enabled",
+          "message": "Detected Flask app with debug=True. Do not deploy to production with this flag enabled as it will leak sensitive information. Instead, consider using Flask configuration variables or setting 'debug' using system environment variables.",
+          "severity": "medium",
+          "confidence": "high",
+          "line": 45,
+          "cwe": [
+            "CWE-489"
+          ]
+        }
+      ],
+      "code_excerpt": "    app.run(host=\"0.0.0.0\", debug=True)",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/489.html",
+        "https://labs.detectify.com/2015/10/02/how-patreon-got-hacked-publicly-exposed-werkzeug-debugger/"
+      ],
+      "impact": "Debug servers expose stack traces and sometimes an interactive console that runs code.",
+      "remediation": "Turn debug off outside development, controlled by configuration.",
+      "regression_test": "Assert the production config has debug disabled.",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J57d13d9621",
+      "fingerprint": "57d13d962190684f98e3d67d",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/web.py",
+      "start_line": 16,
+      "end_line": 16,
+      "title": "Cross-site scripting",
+      "category": "xss",
+      "cwe": [
+        "CWE-79"
+      ],
+      "severity": "medium",
+      "confidence": "medium",
+      "scanners": [
+        "semgrep"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.django.security.injection.raw-html-format",
+          "message": "Detected user input flowing into a manually constructed HTML string. You may be accidentally bypassing secure methods of rendering HTML by manually constructing HTML and this could create a cross-site scripting vulnerability, which could let attackers steal sensitive user data. To be sure this is safe, check that the HTML is rendered safely. Otherwise, use templates (`django.shortcuts.render`) which will safely render HTML instead.",
+          "severity": "medium",
+          "confidence": "medium",
+          "line": 16,
+          "cwe": [
+            "CWE-79"
+          ]
+        },
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.flask.security.injection.raw-html-format",
+          "message": "Detected user input flowing into a manually constructed HTML string. You may be accidentally bypassing secure methods of rendering HTML by manually constructing HTML and this could create a cross-site scripting vulnerability, which could let attackers steal sensitive user data. To be sure this is safe, check that the HTML is rendered safely. Otherwise, use templates (`flask.render_template`) which will safely render HTML instead.",
+          "severity": "medium",
+          "confidence": "medium",
+          "line": 16,
+          "cwe": [
+            "CWE-79"
+          ]
+        }
+      ],
+      "code_excerpt": "    return render_template_string(\"<h1>Hello \" + name + \"</h1>\")",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/79.html",
+        "https://docs.djangoproject.com/en/3.2/topics/http/shortcuts/#render",
+        "https://docs.djangoproject.com/en/3.2/topics/security/#cross-site-scripting-xss-protection",
+        "https://flask.palletsprojects.com/en/2.0.x/security/#cross-site-scripting-xss"
+      ],
+      "impact": "Script injected into a page runs in other users' browsers and can steal sessions or act on their behalf.",
+      "remediation": "Escape output for its context, ideally by rendering through an auto-escaping template engine; avoid building HTML by concatenation.",
+      "regression_test": "Render with `<script>alert(1)</script>` as input and assert the response contains the escaped form, not the tag.",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J2025cadee4",
+      "fingerprint": "2025cadee4896bef8a20b9f1",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/db.py",
+      "start_line": 28,
+      "end_line": 28,
+      "title": "SQL injection",
+      "category": "sql-injection",
+      "cwe": [
+        "CWE-89"
+      ],
+      "severity": "medium",
+      "confidence": "low",
+      "scanners": [
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B608 hardcoded_sql_expressions",
+          "message": "Possible SQL injection vector through string-based query construction.",
+          "severity": "medium",
+          "confidence": "low",
+          "line": 28,
+          "cwe": [
+            "CWE-89"
+          ]
+        }
+      ],
+      "code_excerpt": "    query = \"SELECT id, name FROM users WHERE name LIKE '%\" + term + \"%'\"",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/89.html",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html"
+      ],
+      "impact": "An attacker who controls part of the query can read, change or delete data, and sometimes run commands on the database server.",
+      "remediation": "Use parameterized queries (placeholders) instead of building SQL with strings.",
+      "regression_test": "Call the code with a value like `' OR '1'='1` and assert it matches nothing (or raises), and that a normal value still works.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Jca8befb0d8",
+      "fingerprint": "ca8befb0d8368e6ac950c081",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/serialization.py",
+      "start_line": 28,
+      "end_line": 28,
+      "title": "Code or template injection",
+      "category": "code-injection",
+      "cwe": [
+        "CWE-95"
+      ],
+      "severity": "medium",
+      "confidence": "low",
+      "scanners": [
+        "semgrep"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.lang.security.audit.eval-detected",
+          "message": "Detected the use of eval(). eval() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.",
+          "severity": "medium",
+          "confidence": "low",
+          "line": 28,
+          "cwe": [
+            "CWE-95"
+          ]
+        }
+      ],
+      "code_excerpt": "    return eval(expression)",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/95.html",
+        "https://owasp.org/Top10/A03_2021-Injection",
+        "https://cwe.mitre.org/data/definitions/94.html",
+        "https://cwe.mitre.org/data/definitions/1336.html"
+      ],
+      "impact": "Input evaluated as code or as a template can run arbitrary code inside the application.",
+      "remediation": "Don't evaluate input. Parse data with a data-only parser (JSON, `ast.literal_eval`), and pass input to templates as variables, never as part of the template text.",
+      "regression_test": "Pass `{{7*7}}` or `__import__('os')` and assert it is treated as plain text (no `49`, no import).",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J69cbbdba16",
+      "fingerprint": "69cbbdba1624608fd63746ff",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/web.py",
+      "start_line": 16,
+      "end_line": 16,
+      "title": "Code or template injection",
+      "category": "code-injection",
+      "cwe": [
+        "CWE-96"
+      ],
+      "severity": "medium",
+      "confidence": "low",
+      "scanners": [
+        "semgrep"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.flask.security.audit.render-template-string",
+          "message": "Found a template created with string formatting. This is susceptible to server-side template injection and cross-site scripting attacks.",
+          "severity": "medium",
+          "confidence": "low",
+          "line": 16,
+          "cwe": [
+            "CWE-96"
+          ]
+        }
+      ],
+      "code_excerpt": "    return render_template_string(\"<h1>Hello \" + name + \"</h1>\")",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/96.html",
+        "https://nvisium.com/blog/2016/03/09/exploring-ssti-in-flask-jinja2.html",
+        "https://cwe.mitre.org/data/definitions/94.html",
+        "https://cwe.mitre.org/data/definitions/1336.html"
+      ],
+      "impact": "Input evaluated as code or as a template can run arbitrary code inside the application.",
+      "remediation": "Don't evaluate input. Parse data with a data-only parser (JSON, `ast.literal_eval`), and pass input to templates as variables, never as part of the template text.",
+      "regression_test": "Pass `{{7*7}}` or `__import__('os')` and assert it is treated as plain text (no `49`, no import).",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J797cdd0132",
+      "fingerprint": "797cdd0132935911cc8ab5a2",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/web.py",
+      "start_line": 22,
+      "end_line": 22,
+      "title": "Code or template injection",
+      "category": "code-injection",
+      "cwe": [
+        "CWE-96"
+      ],
+      "severity": "medium",
+      "confidence": "low",
+      "scanners": [
+        "semgrep"
+      ],
+      "evidence": [
+        {
+          "scanner": "semgrep",
+          "scanner_version": "1.189.0",
+          "rule": "rules.python.flask.security.audit.render-template-string",
+          "message": "Found a template created with string formatting. This is susceptible to server-side template injection and cross-site scripting attacks.",
+          "severity": "medium",
+          "confidence": "low",
+          "line": 22,
+          "cwe": [
+            "CWE-96"
+          ]
+        }
+      ],
+      "code_excerpt": "    return render_template_string(\"<h1>Hello {{ name }}</h1>\", name=name)",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/96.html",
+        "https://nvisium.com/blog/2016/03/09/exploring-ssti-in-flask-jinja2.html",
+        "https://cwe.mitre.org/data/definitions/94.html",
+        "https://cwe.mitre.org/data/definitions/1336.html"
+      ],
+      "impact": "Input evaluated as code or as a template can run arbitrary code inside the application.",
+      "remediation": "Don't evaluate input. Parse data with a data-only parser (JSON, `ast.literal_eval`), and pass input to templates as variables, never as part of the template text.",
+      "regression_test": "Pass `{{7*7}}` or `__import__('os')` and assert it is treated as plain text (no `49`, no import).",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J13ab85f235",
+      "fingerprint": "13ab85f2355f672e05c5d093",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/web.py",
+      "start_line": 33,
+      "end_line": 33,
+      "title": "Missing limits",
+      "category": "resource-exhaustion",
+      "cwe": [
+        "CWE-400"
+      ],
+      "severity": "medium",
+      "confidence": "low",
+      "scanners": [
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B113 request_without_timeout",
+          "message": "Call to requests without timeout",
+          "severity": "medium",
+          "confidence": "low",
+          "line": 33,
+          "cwe": [
+            "CWE-400"
+          ]
+        }
+      ],
+      "code_excerpt": "    return requests.get(url).text",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/400.html",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b113_request_without_timeout.html",
+        "https://cwe.mitre.org/data/definitions/770.html"
+      ],
+      "impact": "Requests without limits or timeouts can hang workers or exhaust memory.",
+      "remediation": "Pass timeout= to the request so a slow server can't hang the process.",
+      "regression_test": "Point the call at a server that never responds and assert it times out.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J95c7bce35b",
+      "fingerprint": "95c7bce35b534e9bae23939f",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/commands.py",
+      "start_line": 4,
+      "end_line": 4,
+      "title": "OS command injection",
+      "category": "command-injection",
+      "cwe": [
+        "CWE-78"
+      ],
+      "severity": "low",
+      "confidence": "high",
+      "scanners": [
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B404 blacklist",
+          "message": "Consider possible security implications associated with the subprocess module.",
+          "severity": "low",
+          "confidence": "high",
+          "line": 4,
+          "cwe": [
+            "CWE-78"
+          ]
+        }
+      ],
+      "code_excerpt": "import subprocess",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/78.html",
+        "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b404-import-subprocess"
+      ],
+      "impact": "Input that reaches a shell can run arbitrary commands with the application's privileges.",
+      "remediation": "Call the program with an argument list and no shell (`shell=False`, `execFile`), and validate inputs that become arguments.",
+      "regression_test": "Pass a value like `x; touch /tmp/pwned` and assert no file is created and the command fails safely.",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J4dcd1afad6",
+      "fingerprint": "4dcd1afad61b7acab08df137",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/commands.py",
+      "start_line": 12,
+      "end_line": 12,
+      "title": "OS command injection",
+      "category": "command-injection",
+      "cwe": [
+        "CWE-78"
+      ],
+      "severity": "low",
+      "confidence": "high",
+      "scanners": [
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B607 start_process_with_partial_path",
+          "message": "Starting a process with a partial executable path",
+          "severity": "low",
+          "confidence": "high",
+          "line": 12,
+          "cwe": [
+            "CWE-78"
+          ]
+        },
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B603 subprocess_without_shell_equals_true",
+          "message": "subprocess call - check for execution of untrusted input.",
+          "severity": "low",
+          "confidence": "high",
+          "line": 12,
+          "cwe": [
+            "CWE-78"
+          ]
+        }
+      ],
+      "code_excerpt": "    return subprocess.run([\"ping\", \"-c\", \"1\", host], capture_output=True)",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/78.html",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b607_start_process_with_partial_path.html",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html"
+      ],
+      "impact": "Input that reaches a shell can run arbitrary commands with the application's privileges.",
+      "remediation": "Call the program by its full path so PATH can't redirect it. Make sure every argument is trusted or validated; keep shell=False.",
+      "regression_test": "Pass a value like `x; touch /tmp/pwned` and assert no file is created and the command fails safely.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "J39d2682f91",
+      "fingerprint": "39d2682f91c518dbf199b6a7",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/commands.py",
+      "start_line": 20,
+      "end_line": 20,
+      "title": "OS command injection",
+      "category": "command-injection",
+      "cwe": [
+        "CWE-78"
+      ],
+      "severity": "low",
+      "confidence": "high",
+      "scanners": [
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B607 start_process_with_partial_path",
+          "message": "Starting a process with a partial executable path",
+          "severity": "low",
+          "confidence": "high",
+          "line": 20,
+          "cwe": [
+            "CWE-78"
+          ]
+        },
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B602 subprocess_popen_with_shell_equals_true",
+          "message": "subprocess call with shell=True seems safe, but may be changed in the future, consider rewriting without shell",
+          "severity": "low",
+          "confidence": "high",
+          "line": 20,
+          "cwe": [
+            "CWE-78"
+          ]
+        }
+      ],
+      "code_excerpt": "    return subprocess.run(\"git --version\", shell=True, capture_output=True)",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/78.html",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b607_start_process_with_partial_path.html",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b602_subprocess_popen_with_shell_equals_true.html"
+      ],
+      "impact": "Input that reaches a shell can run arbitrary commands with the application's privileges.",
+      "remediation": "Call the program by its full path so PATH can't redirect it. Pass a list of arguments with shell=False; never build a shell string from input.",
+      "regression_test": "Pass a value like `x; touch /tmp/pwned` and assert no file is created and the command fails safely.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Jc945504164",
+      "fingerprint": "c945504164363c52da864ab0",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/crypto.py",
+      "start_line": 22,
+      "end_line": 22,
+      "title": "Predictable randomness",
+      "category": "weak-random",
+      "cwe": [
+        "CWE-330"
+      ],
+      "severity": "low",
+      "confidence": "high",
+      "scanners": [
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B311 blacklist",
+          "message": "Standard pseudo-random generators are not suitable for security/cryptographic purposes.",
+          "severity": "low",
+          "confidence": "high",
+          "line": 22,
+          "cwe": [
+            "CWE-330"
+          ]
+        }
+      ],
+      "code_excerpt": "    return \"\".join(random.choice(string.ascii_letters) for _ in range(32))",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/330.html",
+        "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b311-random",
+        "https://cwe.mitre.org/data/definitions/338.html"
+      ],
+      "impact": "Tokens or codes from a non-cryptographic generator can be predicted and reused to take over accounts.",
+      "remediation": "Use the secrets module for tokens, passwords and anything security-related.",
+      "regression_test": "Assert tokens come from the secure generator (for example by patching it in the test) and have the expected length.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Jbf79d35b28",
+      "fingerprint": "bf79d35b2888e5068e8ec1c7",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/serialization.py",
+      "start_line": 6,
+      "end_line": 6,
+      "title": "Unsafe deserialization",
+      "category": "deserialization",
+      "cwe": [
+        "CWE-502"
+      ],
+      "severity": "low",
+      "confidence": "high",
+      "scanners": [
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B403 blacklist",
+          "message": "Consider possible security implications associated with pickle module.",
+          "severity": "low",
+          "confidence": "high",
+          "line": 6,
+          "cwe": [
+            "CWE-502"
+          ]
+        }
+      ],
+      "code_excerpt": "import pickle",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/502.html",
+        "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b403-import-pickle"
+      ],
+      "impact": "Deserializing attacker-controlled data with a code-capable format (pickle, full YAML) can run arbitrary code.",
+      "remediation": "Use a data-only format (JSON) or a safe loader (`yaml.safe_load`); never unpickle data that crosses a trust boundary.",
+      "regression_test": "Feed a payload that would construct an object or call a function and assert it is rejected.",
+      "remediation_source": "cwe-guidance",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    },
+    {
+      "model_version": 1,
+      "id": "Ja280392445",
+      "fingerprint": "a280392445d4914a40291bfa",
+      "kind": "code",
+      "repo": "bench/python",
+      "commit": null,
+      "path": "app/crypto.py",
+      "start_line": 10,
+      "end_line": 10,
+      "title": "Hardcoded credential",
+      "category": "hardcoded-secret",
+      "cwe": [
+        "CWE-259"
+      ],
+      "severity": "low",
+      "confidence": "medium",
+      "scanners": [
+        "bandit"
+      ],
+      "evidence": [
+        {
+          "scanner": "bandit",
+          "scanner_version": "1.9.4",
+          "rule": "B105 hardcoded_password_string",
+          "message": "Possible hardcoded password: 'fixt\u2026[redacted 32 chars]'",
+          "severity": "low",
+          "confidence": "medium",
+          "line": 10,
+          "cwe": [
+            "CWE-259"
+          ]
+        }
+      ],
+      "code_excerpt": "DB_PASSWORD = \"fixt\u2026[redacted 32 chars]\"",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/259.html",
+        "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
+        "https://cwe.mitre.org/data/definitions/798.html"
+      ],
+      "impact": "Anyone with the code (or a leaked copy) gets the credential, and rotating it means a code change.",
+      "remediation": "Move the secret to an environment variable or secret store, and rotate it.",
+      "regression_test": "Add a check (or secret scan in CI) that fails if a credential pattern appears in the source.",
+      "remediation_source": "fix-suggestion",
+      "outcome": "needs_review",
+      "basis": "scanner",
+      "package": null,
+      "package_version": null,
+      "advisories": []
+    }
+  ],
+  "not_applicable": [
+    "flawfinder"
+  ],
+  "environment": {
+    "jarvis": {
+      "version": "0.1.0",
+      "commit": null,
+      "dirty": null,
+      "note": "scanner output recorded before M1; issues regenerated by M1 code"
+    },
+    "machine": {
+      "os": "Linux",
+      "os_release": "6.18.44-fc-v1607",
+      "arch": "x86_64",
+      "cpus": 2,
+      "memory_bytes": 8413356032,
+      "python": "3.13.18"
+    },
+    "container_runtime": {
+      "name": null,
+      "version": null,
+      "platform": null
+    },
+    "scanner_image": {
+      "id": null,
+      "versions": {
+        "semgrep": "1.189.0",
+        "bandit": "1.9.4",
+        "flawfinder": "2.0.20",
+        "osv-scanner": "2.0.0",
+        "semgrep-rules": "8eb1ac1eaf0926a8b0434a68552f74edcda40db4"
+      }
+    },
+    "config": {
+      "sandbox": {
+        "image": "jarvis-scanner:latest",
+        "memory": "4g",
+        "cpus": "2",
+        "timeout_seconds": 1800
+      },
+      "scanner_commands": {
+        "semgrep": [
+          "semgrep",
+          "scan",
+          "--metrics",
+          "off",
+          "--disable-version-check",
+          "--json",
+          "--output",
+          "/out/semgrep.json",
+          "--max-target-bytes",
+          "5000000",
+          "--timeout",
+          "30",
+          "--config",
+          "/rules/python",
+          "--exclude",
+          ".git",
+          "--exclude",
+          ".jarvis",
+          "--exclude",
+          ".tox",
+          "--exclude",
+          ".venv",
+          "--exclude",
+          "__pycache__",
+          "--exclude",
+          "benchmarks",
+          "--exclude",
+          "bower_components",
+          "--exclude",
+          "build",
+          "--exclude",
+          "dist",
+          "--exclude",
+          "doc",
+          "--exclude",
+          "docs",
+          "--exclude",
+          "example",
+          "--exclude",
+          "examples",
+          "--exclude",
+          "fixtures",
+          "--exclude",
+          "node_modules",
+          "--exclude",
+          "site-packages",
+          "--exclude",
+          "target",
+          "--exclude",
+          "test",
+          "--exclude",
+          "testing",
+          "--exclude",
+          "tests",
+          "--exclude",
+          "third-party",
+          "--exclude",
+          "third_party",
+          "--exclude",
+          "vendor",
+          "--exclude",
+          "venv",
+          "/src"
+        ],
+        "bandit": [
+          "bandit",
+          "-r",
+          "/src",
+          "-f",
+          "json",
+          "-o",
+          "/out/bandit.json",
+          "-q",
+          "-s",
+          "B101",
+          "-x",
+          "*/.git/*,*/.jarvis/*,*/.tox/*,*/.venv/*,*/__pycache__/*,*/benchmarks/*,*/bower_components/*,*/build/*,*/dist/*,*/doc/*,*/docs/*,*/example/*,*/examples/*,*/fixtures/*,*/node_modules/*,*/site-packages/*,*/target/*,*/test/*,*/testing/*,*/tests/*,*/third-party/*,*/third_party/*,*/vendor/*,*/venv/*"
+        ],
+        "osv-scanner": [
+          "osv-scanner",
+          "scan",
+          "source",
+          "-r",
+          "--format",
+          "json",
+          "--output",
+          "/out/osv.json",
+          "/src"
+        ]
+      },
+      "hash": "c8c4c7cbfb1e30dc"
+    },
+    "models": {
+      "issue_model": 1,
+      "cwe_reference": "2026-12-12"
+    },
+    "notes": "Recorded natively (no container) with the same tool and rule versions as the scanner image, on 2026-12-12. Dependency audit had no network."
+  },
+  "issue_model_version": 1,
+  "cwe_reference_version": "2026-12-12"
 }

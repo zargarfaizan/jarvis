@@ -186,6 +186,17 @@ Treat AI patches like a code review comment from someone who has only
 seen a few dozen lines: usually right about the risk, sometimes wrong
 about the fix. Settings are in the `[ai]` section of `jarvis.example.toml`.
 
+## Health check
+
+```bash
+jarvis doctor
+```
+
+Checks Python, Git, Docker or Podman, the scanner image and its versions,
+your work folder, GitHub token, and (optionally) Claude Code. Each problem
+comes with a fix. Claude Code is optional: without it, AI review is
+skipped and everything else works.
+
 ## Measuring accuracy
 
 `jarvis bench` scores Jarvis against small labeled apps with known

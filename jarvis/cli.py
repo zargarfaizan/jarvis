@@ -8,9 +8,10 @@ import os
 import sys
 from pathlib import Path
 
-from jarvis import (__version__, ai, audit, bench, config, discover, fixes,
-                    pipeline, sandbox, scope, workspace)
-from jarvis.github import GitHub, GitHubError, parse_repo
+from jarvis import (__version__, ai, audit, bench, config, discover, doctor,
+                    fixes, pipeline, sandbox, scope, workspace)
+from jarvis.errors import JarvisError
+from jarvis.github import GitHub, parse_repo
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -145,7 +146,8 @@ def _write_bench(result: dict, out: Path | None, md) -> None:
 
 
 def cmd_bench_score(args, settings) -> int:
-    result = bench.score_results(Path(args.results), Path(args.expected))
+    result = bench.score_results(Path(args.results), Path(args.expected),
+                                 args.layer)
     _write_bench(result, Path(args.json) if args.json else None, bench.to_markdown)
     return 0
 
@@ -156,9 +158,69 @@ def cmd_bench_run(args, settings) -> int:
     def scan_one(app: Path, app_out: Path) -> None:
         audit.audit(app, settings, app_out)
 
-    result = bench.run_corpus(Path(args.corpus), out_dir, scan_one)
-    result["name"] = args.name
-    _write_bench(result, out_dir / "results.json", bench.to_markdown)
+    # Scan once, score at every requested layer. By default both: `raw` is
+    # what Jarvis reported before M1, `issues` is after merging, so the two
+    # stay comparable on every run.
+    seconds = bench.scan_corpus(Path(args.corpus), out_dir, scan_one)
+    code = 0
+    for layer in args.layers:
+        result = bench.score_corpus(Path(args.corpus), out_dir, layer, seconds)
+        result["name"] = args.name
+        name = "results.json" if layer == args.layers[-1] else f"results-{layer}.json"
+        _write_bench(result, out_dir / name, bench.to_markdown)
+        if not args.no_history:
+            code = max(code, _record_history(result, args))
+    if len(args.layers) > 1:
+        before = bench.score_corpus(Path(args.corpus), out_dir, args.layers[0], seconds)
+        after = bench.score_corpus(Path(args.corpus), out_dir, args.layers[-1], seconds)
+        print(f"# {args.layers[0]} vs {args.layers[-1]} on the same scan\n")
+        print(bench.compare_markdown(bench.compare(before, after)))
+    return code
+
+
+def _layers(value: str) -> list[str]:
+    layers = [v.strip() for v in value.split(",") if v.strip()]
+    bad = [v for v in layers if v not in bench.LAYERS]
+    if bad or not layers:
+        raise argparse.ArgumentTypeError(
+            f"layers must be from {', '.join(bench.LAYERS)}")
+    return layers
+
+
+def _record_history(result: dict, args) -> int:
+    hdir = Path(args.history_dir)
+    previous = bench.load_history(hdir, dataset=args.dataset, cache=args.cache,
+                                  layer=result.get("layer"), source="live")
+    entry = bench.history_entry(result, args.name,
+                                (result.get("environment") or {}).get("jarvis", {})
+                                .get("commit") or workspace.head_commit(PROJECT_ROOT),
+                                dataset=args.dataset, cache=args.cache)
+    path = bench.save_history(entry, hdir)
+    print(f"history: saved {path}")
+    cmp = bench.regression_against_history(result, previous)
+    if cmp is None:
+        print("history: first comparable run, nothing to compare against")
+        return 0
+    print(f"history: compared with {cmp['against']}")
+    print(bench.compare_markdown(cmp))
+    return 1 if cmp["recall_dropped"] else 0
+
+
+def cmd_bench_history(args, settings) -> int:
+    entries = bench.load_history(Path(args.history_dir), dataset=args.dataset)
+    if not entries:
+        print(f"no history in {args.history_dir}")
+        return 0
+    print("| Recorded | Name | Source | Dataset | Cache | Layer | Precision | Recall "
+          "| Missed | Duplicates | Complete |")
+    print("|:--|:--|:--|:--|:--|:--|--:|--:|--:|--:|:--|")
+    for e in entries:
+        o = e["overall"]
+        print(f"| {e['recorded']} | {e['name']} | {e.get('source', 'live')} | "
+              f"{e['dataset']} | {e['cache']} | {e.get('layer')} | "
+              f"{bench._pct(o.get('precision'))} | {bench._pct(o.get('recall'))} | "
+              f"{o.get('fn')} | {bench._pct(o.get('duplicate_rate'))} | "
+              f"{'yes' if e.get('complete') else 'no'} |")
     return 0
 
 
@@ -173,6 +235,12 @@ def cmd_bench_compare(args, settings) -> int:
     print(bench.compare_markdown(cmp))
     # Exit 1 when recall dropped, so CI or a script can treat it as a failure.
     return 1 if cmp["recall_dropped"] else 0
+
+
+def cmd_doctor(args, settings) -> int:
+    checks = doctor.run(settings)
+    print(doctor.render(checks))
+    return doctor.exit_code(checks)
 
 
 def cmd_clean(args, settings) -> int:
@@ -190,6 +258,8 @@ def build_parser() -> argparse.ArgumentParser:
                     "public open-source projects, plus `audit` for your own code.")
     p.add_argument("--version", action="version", version=f"jarvis {__version__}")
     p.add_argument("-c", "--config", help="path to jarvis.toml")
+    p.add_argument("--debug", action="store_true",
+                   help="show full error details (Python traceback)")
     sub = p.add_subparsers(dest="command", required=True)
 
     s = sub.add_parser("setup", help="build the sandboxed scanner image")
@@ -249,17 +319,41 @@ def build_parser() -> argparse.ArgumentParser:
                    help="name for this run, e.g. baseline (default: run)")
     b.add_argument("-o", "--output", default="bench/out",
                    help="where results go (default: bench/out)")
+    b.add_argument("--layers", type=_layers, default=["raw", "issues"],
+                   help="comma-separated layers to score, e.g. raw,issues "
+                        "(default: both; raw = before M1 merging, issues = after)")
+    b.add_argument("--dataset", choices=["dev", "holdout"], default="dev",
+                   help="which labeled set this is; holdout runs are kept "
+                        "separate (default: dev)")
+    b.add_argument("--cache", choices=["cold", "cached"], default="cold",
+                   help="record whether caches were empty (cold) or warm; "
+                        "the two are never compared (default: cold)")
+    b.add_argument("--history-dir", default="bench/history",
+                   help="where run history is kept (default: bench/history)")
+    b.add_argument("--no-history", action="store_true",
+                   help="don't save or compare against history")
     b.set_defaults(func=cmd_bench_run)
+    b = bsub.add_parser("history", help="list saved benchmark runs")
+    b.add_argument("--history-dir", default="bench/history")
+    b.add_argument("--dataset", choices=["dev", "holdout"])
+    b.set_defaults(func=cmd_bench_history)
     b = bsub.add_parser("score", help="score existing results; no scanning")
     b.add_argument("results", help="audit output folder, scans folder or summary.json")
     b.add_argument("expected", help="ground-truth expected.json")
     b.add_argument("--json", metavar="FILE", help="also save the result as JSON")
+    b.add_argument("--layer", choices=bench.LAYERS,
+                   help="raw scanner output or merged issues (default: issues "
+                        "when present)")
     b.set_defaults(func=cmd_bench_score)
     b = bsub.add_parser("compare", help="compare two saved results; exits 1 "
                                         "if recall dropped")
     b.add_argument("before")
     b.add_argument("after")
     b.set_defaults(func=cmd_bench_compare)
+
+    s = sub.add_parser("doctor", help="check that everything Jarvis needs is "
+                                      "installed and working")
+    s.set_defaults(func=cmd_doctor)
 
     s = sub.add_parser("clean", help="delete a target's clone and scan output")
     s.add_argument("repo", help="owner/repo or GitHub URL")
@@ -270,11 +364,20 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        settings = config.load(Path(args.config) if args.config else None)
+        try:
+            settings = config.load(Path(args.config) if args.config else None)
+        except (ValueError, OSError) as e:
+            raise JarvisError(f"config: {e}", "check jarvis.toml against "
+                              "jarvis.example.toml") from e
         return args.func(args, settings)
-    except (ValueError, GitHubError, sandbox.SandboxError, audit.AuditError,
-            ai.AIError, bench.BenchError, RuntimeError) as e:
+    except (JarvisError, ValueError, RuntimeError) as e:
+        if getattr(args, "debug", False):
+            raise
         print(f"error: {e}", file=sys.stderr)
+        hint = getattr(e, "hint", None)
+        if hint:
+            print(f"  fix: {hint}", file=sys.stderr)
+        print("  (run with --debug for details)", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         return 130
