@@ -8,7 +8,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from jarvis import sandbox, scanners, scope, workspace
+from jarvis import fixes, sandbox, scanners, scope, workspace
 from jarvis.config import Settings
 from jarvis.github import GitHub
 
@@ -59,6 +59,9 @@ def scan(repo: str, settings: Settings, gh: GitHub, log=print) -> ScanReport:
 
     report = run_scanners(repo, clone_dir, tdir / "scans", settings,
                           runtime, log)
+    sugg = fixes.suggest(clone_dir, report.findings)
+    if sugg.patches:
+        fixes.write_patch(tdir / "autofix.patch", sugg.patches)
     log("[4/4] writing notes.md")
     write_notes(tdir / "notes.md", report, result)
     return report
@@ -144,6 +147,8 @@ def write_notes(path: Path, report: ScanReport, result: scope.ScopeResult,
         where = f"{f.path}:{f.line}" if f.line else f.path
         msg = " ".join(f.message.split())[:200]
         lines.append(f"- **{f.severity}** `{f.rule}` ({f.tool}) at `{where}`: {msg}")
+        if f.fix:
+            lines.append(f"  - Suggested fix: {f.fix}")
 
     lines += [
         "",

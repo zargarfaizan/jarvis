@@ -45,7 +45,8 @@ the host" fallback.
 The one exception to "no network" is the dependency audit (osv-scanner),
 which looks up lockfile versions in the OSV database. It still gets the
 read-only source and every other restriction, and it never installs
-packages or runs project code.
+packages or runs project code. (Separately, the opt-in `--ai-fix` sends
+short code excerpts to Claude; see [Fix suggestions](#fix-suggestions).)
 
 **Cloning is hardened too:** shallow, single branch, no submodules, Git
 hooks and LFS downloads turned off.
@@ -132,6 +133,7 @@ jarvis audit . --changed-since origin/main --fail-on high --sarif jarvis.sarif
 | `--sarif FILE` | Also write findings as SARIF 2.1.0. |
 | `-o DIR` | Where raw output and `report.md` go (default `.jarvis/`, skipped by the scanners). |
 | `--strict` | Exit `2` if any scanner fails or times out, instead of only warning. |
+| `--ai-fix` | Ask Claude for fix suggestions. Opt-in; see [Fix suggestions](#fix-suggestions). |
 
 A ready-to-copy GitHub Actions workflow is in
 [docs/ci/jarvis-audit.yml](docs/ci/jarvis-audit.yml). It fails pull
@@ -144,6 +146,46 @@ the change. Scanners catch known patterns and vulnerable dependencies;
 they do not find logic bugs such as broken authorization, so keep code
 review in the loop.
 
+## Fix suggestions
+
+Every `audit` and `scan` now suggests fixes where it can. Nothing is ever
+applied for you: suggestions go in the report, and code changes come as
+patch files you review and apply yourself.
+
+**Built in (always on, offline):**
+
+- **Dependency upgrades.** For each vulnerable package, the smallest
+  version that fixes all of its known issues, from the fixed versions in
+  the OSV data. Major version jumps are flagged so you test before release.
+- **Semgrep autofixes.** Rules that ship a replacement are turned into
+  `autofix.patch`. Review it, then `git apply .jarvis/autofix.patch`.
+- **Python guidance.** A one-line fix for the most common Bandit findings
+  (shell injection, SQL built from strings, `yaml.load`, weak hashes, ...).
+
+**AI (opt-in, `audit` only):**
+
+```bash
+export ANTHROPIC_API_KEY=...
+jarvis audit . --ai-fix            # worst 10 findings by default
+jarvis audit . --ai-fix --ai-max 3
+```
+
+For code findings without a built-in fix, Jarvis sends a short excerpt
+(30 lines either side, by default) to Claude and asks whether the finding
+is real and for the smallest safe patch. This is the only feature that
+sends your code off the machine, so:
+
+- it only runs when you pass `--ai-fix`, and lists the files first;
+- findings that may involve a secret (passwords, keys, tokens) are never
+  sent, because the excerpt would contain the secret itself;
+- dependency findings are never sent; the upgrade advice covers them;
+- each returned patch is checked with `git apply --check`. Clean ones go
+  in `ai-fix.patch`, the rest are shown in the report for a manual edit.
+
+Treat AI patches like a code review comment from someone who has only
+seen a few dozen lines: usually right about the risk, sometimes wrong
+about the fix. Settings are in the `[ai]` section of `jarvis.example.toml`.
+
 ## Configuration
 
 Optional. Copy `jarvis.example.toml` to `jarvis.toml`. The defaults are
@@ -153,6 +195,7 @@ the strict ones, so any loosening is written down where you can see it.
 
 - Scan only public open-source code, within the project's published scope.
 - Use `jarvis audit` only on code you own or are authorized to test.
+- Review every suggested fix before applying it. Jarvis never applies one.
 - Never test against systems you don't own. Reproduce bugs in a
   disposable container or VM.
 - Check the project's past advisories, NVD and changelog before reporting.
