@@ -259,6 +259,20 @@ target -> authz (fail closed, logged) -> clone/reuse (safegit) -> context profil
   M2 hostile-repo test: `git apply --check` in a repo reads files through
   that repo's own filters, which can run programs. This also affected the
   older `--ai-fix` path; both now check copies in an empty folder.
+- **D16 AI review is opt-in per run.** `--review`, `--provider` or
+  `[review] enabled = true`. A scan never spends someone's Claude quota
+  by surprise, and results without review stay the default baseline.
+- **D17 Evidence is required, not just checked.** An analyst verdict other
+  than "missing information" with no cited line is treated like an
+  unverifiable one: the finding stays "needs review".
+- **D18 No `--json-schema` for Claude Code.** Structured output in
+  headless mode may rely on an internal tool, and Jarvis disables every
+  tool. Replies are plain JSON validated by Jarvis (pydantic); a reply
+  that fails validation leaves the finding "needs review".
+- **D19 User settings only.** Claude Code runs with `--setting-sources
+  user` from an empty folder, so no project's settings, hooks or
+  CLAUDE.md load. The user's own hooks and plugins still load; `doctor`
+  lists them by name.
 
 ## 6. Milestones
 
@@ -418,27 +432,27 @@ Acceptance criteria
 ### M4 Context and AI review (optional, subscription by default)
 
 Tasks
-- [ ] Repo profile (deterministic, no AI): languages, frameworks, entry
+- [x] Repo profile (deterministic, no AI): languages, frameworks, entry
       points, auth middleware, config, databases, Docker and IaC files.
-- [ ] Per-finding context: enclosing function, imports, the route or
+- [x] Per-finding context: enclosing function, imports, the route or
       handler that reaches it where found, and nearby validation or auth,
       within a character budget.
-- [ ] Two-stage review (D9): analyst call, then challenger call, combined
+- [x] Two-stage review (D9): analyst call, then challenger call, combined
       by the fixed rule. Both results stored as evidence.
-- [ ] Review schema: verdict label, confidence, facts each with file:line
+- [x] Review schema: verdict label, confidence, facts each with file:line
       evidence, assumptions, missing information, controls considered,
       impact, remediation. Citations to lines not in the bundle are rejected.
-- [ ] Providers: `none` (default when Claude is unavailable); `manual`
+- [x] Providers: `none` (default when Claude is unavailable); `manual`
       (writes review packs for an interactive Claude Code session, then
       `jarvis review import`); `claude_code` (D4, D5, D7);
       `anthropic_api` (optional extra, off by default, absorbs `--ai-fix`).
-- [ ] Claude usage per assessment: calls, input and output tokens and
+- [x] Claude usage per assessment: calls, input and output tokens and
       duration from each run's JSON result. On the subscription path no
       cost is shown (it isn't billed per call).
-- [ ] Cache by fingerprint, context hash, prompt version and model. Batch
+- [x] Cache by fingerprint, context hash, prompt version and model. Batch
       several findings per call. Budgets: max findings and characters per
       run.
-- [ ] `jarvis doctor`: shows container runtime, scanner image, Claude Code
+- [x] `jarvis doctor`: shows container runtime, scanner image, Claude Code
       version, auth method (from `claude auth status`), and the user's own
       hooks and plugins that would load. Never prints tokens.
 
@@ -702,10 +716,36 @@ duplicate rate 48.3% → 16.2%; items reported 63 → 40.
 | External benchmark (BenchmarkPython) with dev/holdout split | yes | converter and split tested; not run here | dev set on every PR, holdout on milestone merges |
 | Cold vs cached measured separately | yes | yes | both runs in CI |
 
+### M4 Context and independent AI review
+
+| Item | Implemented | Tested here | Verified in CI (real Docker) | Verified with a real model |
+|:--|:--|:--|:--|:--|
+| App profile and per-finding context bundle (no AI) | yes | yes, on the fixture app | — | n/a |
+| Analyst then challenger, fixed outcome rule (D9) | yes | every table row, scripted replies | — | **no** |
+| Citations verified against shown lines; no evidence = needs review (D17) | yes | invented quotes, missing citations, files not shown | — | **no** |
+| Prompt injection: nonce markers, untrusted-data system prompt | yes | hostile comments and forged markers | — | **no** (only that the text is sent as data) |
+| AI never confirms, never hides, never overrides a person | yes | yes | — | n/a |
+| Claude Code provider: flags, empty folder, env scrub, auth method, apiKeySource | yes | fake `claude` executable | — | **no**: CI has no Claude account by design |
+| Usage limit pauses; resume reuses scanners and reviews | yes | yes | — | **no** |
+| Cache: unchanged rerun makes 0 calls; changed code reviewed again | yes | yes | — | n/a |
+| Budget checked before each call; skipped findings listed | yes | yes | — | n/a |
+| Local provider (localhost only), paid API off by default | yes | yes | — | **no** |
+| Manual review packs, `jarvis review import`, Claude Code skill | yes | round trip with scripted replies | — | **no** |
+| Benchmark `reviewed` layer, compared only with the same provider | yes | yes | — | **no** |
+| Doctor lists the user's own hooks and plugins by name | yes | yes | — | n/a |
+
+Not measured: the accuracy of AI review with any real model. The
+acceptance criteria that need real reviews (false-positive change and
+"0 labeled real vulnerabilities end up as suspected false positive") can
+only be checked by running `jarvis bench run --layers issues,reviewed
+--review-provider claude_code` with an owner's own account. Until then,
+AI review is documented as unmeasured.
+
 ## 12. Progress log
 
 | Date | Milestone | Notes |
 |:--|:--|:--|
+| 2026-12-13 | M4 | App profile and context bundles, analyst/challenger review with the D9 rule, verified citations (D17), Claude Code subscription provider with refusal of API or cloud billing, local and manual providers, paid API off by default, cache, budget, pause on usage limit and resume, `reviewed` benchmark layer. Tested with scripted replies and a fake `claude`; not measured with a real model (D16 to D19). |
 | 2026-12-12 | M0 | Repository review and plan. |
 | 2026-12-13 | M3 results (CI, GitHub runner, 4 CPUs) | Fixtures cold: precision 81.6%, recall 86.1% (unchanged from M1), 46.7 s wall. Cached rerun: 0.51 s, identical detection. Quick mode: precision 90.0%, recall 50.0%, 31.4 s, as designed (quick trades recall for speed; standard is the default). OWASP BenchmarkPython dev set (988 cases, 366 vulnerable): precision 54.9%, recall 57.1%, false-positive rate 27.7%, 48.6 s. Peak scanner memory rose from 340 MB (M1) to 3.2 GB on the fixtures; it is the osv-scanner container while downloading the vulnerability database, and cgroup `memory.peak` counts page cache, so this is probably not resident memory; to be measured separately in M6 (unverified). Holdout not run yet (runs on milestone merges to main). |
 | 2026-12-13 | M3 | Memory, cache reuse, verdict carry-over, possibly-fixed, checkpoints and resume, modes with a quick rule set, live progress, per-assessment metrics; OWASP BenchmarkPython with a fixed dev/holdout split; cold, cached and quick benchmarks in CI. Four CWE families added for BenchmarkPython categories. |

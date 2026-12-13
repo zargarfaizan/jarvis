@@ -37,3 +37,22 @@ model = "claude-sonnet-5-5"
 max_findings = 10           # excerpts sent per run, worst first
 context_lines = 30          # lines above and below each finding
 timeout_seconds = 120
+
+[review]
+# Independent AI review of findings (`--review`). Off by default so a scan
+# never uses your quota by surprise.
+enabled = false
+# claude_code: your own Claude subscription via the claude CLI
+# local: an OpenAI-compatible server on this machine (Ollama, LM Studio)
+# manual: review packs for an interactive session; no model is called
+# anthropic_api: paid per call; also needs allow_paid_api = true
+provider = "claude_code"
+model = ""                  # empty: Claude Code's default model
+batch_size = 3              # findings per call
+max_findings = 25           # reviewed per run, most important first
+max_chars = 120000          # prompt text per run
+context_chars = 6000        # context per finding
+timeout_seconds = 300
+local_base_url = "http://127.0.0.1:11434/v1"
+local_model = "qwen2.5-coder:14b"
+allow_paid_api = false

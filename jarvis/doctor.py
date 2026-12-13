@@ -174,7 +174,39 @@ def check_claude() -> list[Check]:
             "its own Claude calls, but `--ai-fix` uses ANTHROPIC_API_KEY when you "
             "pass that flag", "unset them if you never want paid API use",
             required=False))
+    checks.append(check_claude_user_settings())
     return checks
+
+
+def claude_settings_file():
+    from pathlib import Path
+    base = os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
+    return Path(base) / "settings.json"
+
+
+def check_claude_user_settings() -> Check:
+    """AI review runs Claude Code with your user settings only (never a
+    project's). Your own hooks and plugins would still load, so list them
+    by name. Reads settings.json only, never the credentials file."""
+    path = claude_settings_file()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return Check("Claude user settings", "ok", "none found", required=False)
+    hooks = sorted((data.get("hooks") or {}).keys()) if isinstance(data, dict) else []
+    plugins = sorted(k for k, v in (data.get("enabledPlugins") or {}).items() if v) \
+        if isinstance(data, dict) else []
+    helper = isinstance(data, dict) and bool(data.get("apiKeyHelper"))
+    if not (hooks or plugins or helper):
+        return Check("Claude user settings", "ok", "no hooks, plugins or apiKeyHelper",
+                     required=False)
+    parts = ([f"hooks for {', '.join(hooks)}"] if hooks else []) + \
+        ([f"plugins {', '.join(plugins)}"] if plugins else []) + \
+        (["apiKeyHelper (AI review will refuse to run)"] if helper else [])
+    return Check("Claude user settings", "warn",
+                 "these load during AI review (tools stay disabled): " + "; ".join(parts),
+                 "review them in your Claude settings if you didn't add them yourself",
+                 required=False)
 
 
 def run(settings: Settings) -> list[Check]:

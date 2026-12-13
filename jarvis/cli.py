@@ -70,12 +70,24 @@ def cmd_check(args, settings) -> int:
     return code
 
 
+def _review_provider(args, settings) -> str | None:
+    """AI review is opt-in (D16): --review, --provider, or [review] enabled."""
+    name = getattr(args, "provider", None)
+    if name:
+        return name
+    if getattr(args, "review", False) or settings.review.enabled:
+        p = settings.review.provider
+        return "claude_code" if p == "none" else p
+    return None
+
+
 def cmd_scan(args, settings) -> int:
     repo = parse_repo(args.repo)
     try:
         report = pipeline.scan(repo, settings, GitHub(), mode=args.mode,
                                use_cache=not args.no_cache,
-                               resume_id=getattr(args, "resume_id", None))
+                               resume_id=getattr(args, "resume_id", None),
+                               review_provider=_review_provider(args, settings))
     except pipeline.OutOfScope as e:
         print_scope(e.result)
         print("refusing to scan an out-of-scope repository", file=sys.stderr)
@@ -99,7 +111,8 @@ def cmd_audit(args, settings) -> int:
                                    changed_since=args.changed_since,
                                    mode=args.mode, use_cache=not args.no_cache,
                                    resume_id=getattr(args, "resume_id", None),
-                                   meta={"fail_on": args.fail_on, "sarif": args.sarif})
+                                   meta={"fail_on": args.fail_on, "sarif": args.sarif},
+                                   review_provider=_review_provider(args, settings))
     out_dir.mkdir(parents=True, exist_ok=True)
 
     sugg = fixes.suggest(root, findings)
@@ -184,8 +197,14 @@ def cmd_bench_run(args, settings) -> int:
     mode = getattr(args, "mode", "standard")
     cached = args.cache == "cached"
 
+    provider = getattr(args, "review_provider", None)
+    if "reviewed" in args.layers and not provider:
+        raise JarvisError("the reviewed layer needs --review-provider",
+                          "e.g. --review-provider claude_code (uses your own quota)")
+
     def scan_one(app: Path, app_out: Path) -> None:
-        audit.audit(app, bs, app_out, mode=mode, use_cache=cached)
+        audit.audit(app, bs, app_out, mode=mode, use_cache=cached,
+                    review_provider=provider)
 
     if cached:
         # Warm every cache with one unscored pass; the scored pass below is
@@ -224,7 +243,11 @@ def cmd_bench_external(args, settings) -> int:
     print(f"[bench] scanning {args.benchmark} at {external.BENCHMARKS[args.benchmark].commit[:12]}")
     import time as _time
     t0 = _time.monotonic()
-    audit.audit(src, bs, out_dir / "scan", mode=args.mode, use_cache=False)
+    provider = getattr(args, "review_provider", None)
+    if "reviewed" in args.layers and not provider:
+        raise JarvisError("the reviewed layer needs --review-provider")
+    audit.audit(src, bs, out_dir / "scan", mode=args.mode, use_cache=False,
+                review_provider=provider)
     secs = round(_time.monotonic() - t0, 2)
     code = 0
     datasets = ["dev", "holdout"] if args.dataset == "both" else [args.dataset]
@@ -252,6 +275,16 @@ def _mode_args(s) -> None:
                    help="rescan even if nothing changed since the last assessment")
 
 
+def _review_args(s) -> None:
+    from jarvis.config import PROVIDERS
+    s.add_argument("--review", action="store_true",
+                   help="independent AI review of findings (analyst, then challenger) "
+                        "with the provider in jarvis.toml, default your own Claude "
+                        "Code subscription; off unless asked")
+    s.add_argument("--provider", choices=[p for p in PROVIDERS if p != "none"],
+                   help="AI review provider (implies --review)")
+
+
 def _layers(value: str) -> list[str]:
     layers = [v.strip() for v in value.split(",") if v.strip()]
     bad = [v for v in layers if v not in bench.LAYERS]
@@ -271,11 +304,15 @@ def _record_history(result: dict, args) -> int:
                                   complete=bool(result.get("complete")),
                                   mode=getattr(args, "mode", "standard"),
                                   benchmark=result.get("benchmark", "fixtures"))
+    review = getattr(args, "review_provider", None) if result.get("layer") == "reviewed" \
+        else None
+    # AI-reviewed runs are only compared with runs reviewed by the same provider.
+    previous = [p for p in previous if p.get("review") == review]
     entry = bench.history_entry(result, args.name,
                                 (result.get("environment") or {}).get("jarvis", {})
                                 .get("commit") or workspace.head_commit(PROJECT_ROOT),
                                 dataset=args.dataset, cache=args.cache,
-                                mode=getattr(args, "mode", "standard"))
+                                mode=getattr(args, "mode", "standard"), review=review)
     path = bench.save_history(entry, hdir)
     print(f"history: saved {path}")
     cmp = bench.regression_against_history(result, previous)
@@ -404,13 +441,28 @@ def cmd_resume(args, settings) -> int:
     print(f"resuming {row['kind']} {row['target']} ({row['mode']} mode)")
     ns = argparse.Namespace(mode=row["mode"], no_cache=True, resume_id=row["id"],
                             fail_on=a.get("fail_on", "high"), sarif=a.get("sarif"),
-                            strict=False, ai_fix=False, ai_max=None)
+                            strict=False, ai_fix=False, ai_max=None,
+                            review=False, provider=a.get("review"))
     if row["kind"] == "audit":
         ns.path, ns.output = a["path"], a["out_dir"]
         ns.changed_since = a.get("changed_since")
         return cmd_audit(ns, settings)
     ns.repo = a["repo"]
     return cmd_scan(ns, settings)
+
+
+def cmd_review_import(args, settings) -> int:
+    from jarvis import memory as mem_mod, review
+    res = review.import_packs(Path(args.packs), mem_mod.Memory(settings.memory_path()))
+    if not res.reviewed:
+        raise JarvisError(f"no *.response.json files with matching packs in {args.packs}",
+                          "write <id>.response.json next to each <id>.pack.json")
+    print(f"imported {res.reviewed} review(s): "
+          + ", ".join(f"{k} {v}" for k, v in sorted(res.by_outcome.items()))
+          + (f"; {res.rejected} kept as needs review (unverifiable evidence)"
+             if res.rejected else ""))
+    print("run the same audit or scan again with --provider manual to apply them")
+    return 0
 
 
 def cmd_doctor(args, settings) -> int:
@@ -456,6 +508,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("scan", help="scope-check, clone and scan one repo")
     s.add_argument("repo", help="owner/repo or GitHub URL")
     _mode_args(s)
+    _review_args(s)
     s.set_defaults(func=cmd_scan)
 
     s = sub.add_parser(
@@ -481,10 +534,18 @@ def build_parser() -> argparse.ArgumentParser:
                    help="ask Claude for fix suggestions (needs ANTHROPIC_API_KEY; "
                         "sends short code excerpts, never secrets)")
     _mode_args(s)
+    _review_args(s)
     s.add_argument("--ai-max", type=int, metavar="N",
                    help="most findings to send with --ai-fix "
                         "(default: [ai] max_findings, 10)")
     s.set_defaults(func=cmd_audit)
+
+    s = sub.add_parser("review", help="manual AI review: import replies written "
+                                      "for review packs (--provider manual)")
+    rsub = s.add_subparsers(dest="review_command", required=True)
+    r = rsub.add_parser("import", help="verify and store replies to review packs")
+    r.add_argument("packs", help="folder with <id>.pack.json and <id>.response.json")
+    r.set_defaults(func=cmd_review_import)
 
     s = sub.add_parser("bench", help="measure accuracy and resource use "
                                      "against labeled fixtures")
@@ -499,7 +560,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="where results go (default: bench/out)")
     b.add_argument("--layers", type=_layers, default=["raw", "issues"],
                    help="comma-separated layers to score, e.g. raw,issues "
-                        "(default: both; raw = before M1 merging, issues = after)")
+                        "(default: both; raw = before M1 merging, issues = after; "
+                        "reviewed = after AI review, needs --review-provider)")
+    b.add_argument("--review-provider", choices=["claude_code", "local", "manual",
+                                                 "anthropic_api"],
+                   help="run the AI review in the benchmark (uses that provider's "
+                        "quota; never on by default)")
     b.add_argument("--dataset", choices=["dev", "holdout"], default="dev",
                    help="which labeled set this is; holdout runs are kept "
                         "separate (default: dev)")
@@ -520,6 +586,8 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--dataset", choices=["dev", "holdout", "both"], default="dev",
                    help="dev for day-to-day work; holdout only at milestone ends")
     b.add_argument("--layers", type=_layers, default=["raw", "issues"])
+    b.add_argument("--review-provider", choices=["claude_code", "local", "manual",
+                                                 "anthropic_api"])
     b.add_argument("--mode", choices=["quick", "standard", "comprehensive"],
                    default="standard")
     b.add_argument("--name", default="ext")
