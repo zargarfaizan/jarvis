@@ -1,9 +1,11 @@
 # Competitive analysis: Strix and ARTEX
 
-Written 2026-12-13. The goal is to learn design principles, not to copy
-either project. Jarvis aims to be an **evidence-driven AI application
-security engineer that developers can trust**: static-first, measured,
-fail-closed, and usable at no extra cost on a personal Claude subscription.
+Written 2026-12-13, corrected the same day (model and subscription support,
+see section 2). The goal is to learn design principles, not to copy either
+project. Jarvis aims to be an **evidence-driven AI application security
+engineer that developers can trust**. Its intended differentiators are
+**accuracy, evidence quality, privacy, affordability, simplicity, and the
+ability to work fully without AI**.
 
 ## 1. Method and limits
 
@@ -29,8 +31,18 @@ fail-closed, and usable at no extra cost on a personal Claude subscription.
 | License | Apache-2.0 | AGPL-3.0 | MIT |
 | Shape | Python CLI and TUI, Docker sandbox (Kali-based), local viewer, optional cloud | Single Go binary with embedded web UI, PostgreSQL, Docker Compose | Python CLI, Docker or Podman scanner image |
 | Testing style | Dynamic first; white-box static triage to pick what to validate | Dynamic; planner plus tool-running workers | Static analysis and dependency audit only |
-| AI | Required. Any LiteLLM model; API key or ChatGPT subscription | Required. Anthropic, OpenAI, compatible, Ollama, Bedrock-style; failover profiles | Optional. Paid API only for `--ai-fix` today; subscription-based review planned (M4) |
+| AI | Required. Any LiteLLM model, including **local models** (Ollama, LM Studio through `LLM_API_BASE`); a metered API key **or sign-in with a ChatGPT Plus/Pro subscription** | Required. Anthropic, OpenAI, OpenAI-compatible endpoints, **local Ollama**, Bedrock-style gateway; failover across profiles | Optional. Paid API only for `--ai-fix` today; review through the user's own Claude subscription planned (M4) |
 | Targets | Folders, repos, URLs, OpenAPI, Postman | Domains, hosts, apps (asset graph) | Public GitHub repos, local folders |
+
+**Cost and privacy, stated fairly.** Both projects can run without paying
+per call: with a local model (Ollama, LM Studio), and in Strix's case also
+with a ChatGPT subscription. A local model also keeps code on the user's
+machine. So "free to run" and "private" are not unique to Jarvis. What is
+different is that both projects *need* a model to do their core work,
+while Jarvis's scanning, merging, evidence, reports and benchmark work
+with no model at all, and its AI step is an optional, measured layer on
+top. Whether a local model is accurate enough for security review is an
+open question that Jarvis's benchmark can answer (see A11).
 
 ## 3. Side by side
 
@@ -42,7 +54,7 @@ fail-closed, and usable at no extra cost on a personal Claude subscription.
 | **Evidence** | PoC exploits and reproduction steps; HTTP traffic through Caido proxy | Captured request and response per finding; `verified` only with bound proof and verbatim quotes; proof strength shown; retester re-runs findings | Scanner observations kept as evidence per issue (M1); no exploitation by design |
 | **Finding identity** | LLM judges duplicates (separate cheap model) | Not documented | Deterministic CWE-family merge and code fingerprints (M1) |
 | **Reporting** | Report Markdown, per-finding Markdown, JSON, CSV, SARIF 2.1.0, `run.json` with cost | Findings with status and proof strength; evidence archives, traffic encrypted at rest | `report.md`, SARIF, `summary.json`; `report.json` source of truth planned (M5) |
-| **AI integration** | Central; reasoning effort set by scan mode; memory compressor | Central; multiple profiles with failover; token accounting including cache reads | Optional; schema-validated JSON planned; analyst and challenger review (M4) |
+| **AI integration** | Central; any LiteLLM provider or a local model; ChatGPT subscription sign-in; reasoning effort set by scan mode; memory compressor | Central; hosted or local (Ollama) models; multiple profiles with failover; token accounting including cache reads | Optional; schema-validated JSON planned; analyst and challenger review (M4) |
 | **Efficiency** | Scan modes from minutes to hours; diff-scoped PR scans; USD budget with warnings and reserve for the root agent | Task and per-intent token and turn budgets; refuses to start work the budget can't cover; per-host request rates | Static scanners only; caching and incremental scans planned (M3, M6) |
 | **Security controls** | Warnings to test only authorized targets; API-spec hosts treated as in scope; proxy allow and deny lists; target folder mounted **writable**; telemetry **on by default** | Scope rows and a target gate (logged with operator and old/new value); command approval rules (string, regex, argv prefix); "turbo" auto-approve is logged and can't bypass deny rules; nonce-tagged boundary around tool output; encrypted secrets | Public-source scope check (fail-closed); read-only source; no network for static scanners; redaction; engagements, audit log and hostile-repo tests planned (M2) |
 
@@ -78,8 +90,8 @@ fail-closed, and usable at no extra cost on a personal Claude subscription.
 | Deterministic dedup, not model-judged | Same input gives the same answer, it costs nothing, and it can be tested. A model can add a *suggestion* later, never a silent merge. |
 | Read-only source mounts | Strix mounts the target writable. A scanner has no reason to change the code it reads. |
 | No telemetry | Strix enables telemetry by default. Jarvis sends nothing anywhere except the scanner's dependency lookup and, when the user opts in, Claude. |
-| AI optional, subscription by default | Both competitors require a model. Jarvis must work fully without one (R7), and with one at no extra cost (D5). |
-| Accuracy measured on labeled data, with a holdout set | Neither publishes precision and recall. This is where Jarvis can earn trust. |
+| AI optional, never required | Both competitors need a model for their core work, though either can use a free local model and Strix can use a ChatGPT subscription. Jarvis's core (scan, merge, evidence, report, benchmark) needs no model (R7); AI review is an optional layer, measured separately (R25). |
+| Accuracy measured on labeled data, with a holdout set | Neither project's public README or docs (as of the snapshot) report measured precision and recall. This is where Jarvis can earn trust. |
 | Nothing auto-confirmed | ARTEX's retester can mark a finding fixed automatically. Jarvis lets the AI or a rescan *suggest* "fixed"; only a person confirms (D2). |
 | Scope enforced in code, not documentation | Strix's authorization is mainly a warning. Jarvis refuses in `authz.py` before any action (D3). |
 
@@ -100,6 +112,7 @@ under a day and no new dependency.
 | A8 | PR mode that auto-detects the base branch in CI, with documented exit codes and `--fail-on`. | Drop-in CI gate | Low | M6 | Adopt |
 | A9 | Static triage ranks what gets AI review first (and later, what a lab test validates). | Spends limited subscription usage where it matters | Medium | M4, M7 | Adopt |
 | A10 | Mode time expectations (quick: minutes; standard; comprehensive) shown before a run. | Sets expectations | Low | M3 | Adopt |
+| A11 | Optional local-model provider (OpenAI-compatible endpoint such as Ollama), alongside the Claude Code provider. Code never leaves the machine. Kept only if the benchmark's `reviewed` layer shows it doesn't lower recall. | Privacy and affordability for people without a Claude subscription | Low to medium (plain HTTP, no new dependency) | M4 | Evaluate |
 | R1 | Multi-agent graph | | High | | Reject (plan section 7) |
 | R2 | Model-judged deduplication | | Medium | | Reject (non-deterministic, uses quota) |
 | R3 | Asset and exploration graphs in a database server | | High | | Defer; SQLite memory (M3) covers code review |
@@ -127,7 +140,8 @@ under a day and no new dependency.
 ## 8. Comparing results fairly (later, owner's decision)
 
 A head-to-head run would mean installing Strix (and, if ever, ARTEX only
-in a disposable VM) and paying for model usage. If wanted, it fits after
+in a disposable VM) and either paying for model usage or running a local
+model, whose results may differ from hosted ones. If wanted, it fits after
 M4: run each tool on the same labeled corpus, including the holdout set,
 and compare precision, recall, time and cost. Until then, no claims about
 being more accurate than either.

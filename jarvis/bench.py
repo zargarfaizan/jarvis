@@ -323,6 +323,36 @@ def resources(summary: dict, scans_dir: Path | None) -> dict:
     }
 
 
+KNOWN_SCANNERS = ("semgrep", "bandit", "flawfinder", "osv-scanner")
+
+
+def scanner_coverage(summary: dict) -> list[dict]:
+    """Every known scanner with what happened to it, so nothing is silently
+    missing from a result: ok, failed, timed out, not applicable (no
+    matching files), or not recorded (results from an older Jarvis)."""
+    rows, seen = [], set()
+    for s in summary.get("statuses") or []:
+        seen.add(s.get("name"))
+        rows.append({"name": s.get("name"), "status": s.get("status"),
+                     "detail": s.get("detail", ""), "findings": s.get("findings")})
+    na = summary.get("not_applicable")
+    for name in KNOWN_SCANNERS:
+        if name in seen:
+            continue
+        if na is None:
+            rows.append({"name": name, "status": "not recorded",
+                         "detail": "older results don't list skipped scanners",
+                         "findings": None})
+        elif name in na:
+            rows.append({"name": name, "status": "not applicable",
+                         "detail": "no matching files or lockfiles", "findings": None})
+    return rows
+
+
+def incomplete(coverage: list[dict]) -> list[dict]:
+    return [c for c in coverage if c["status"] in ("failed", "timed out")]
+
+
 def score_results(results: Path, expected_path: Path,
                   layer: str | None = None) -> dict:
     summary = load_summary(results)
@@ -330,6 +360,9 @@ def score_results(results: Path, expected_path: Path,
     out = score(summary, load_expected(expected_path), layer)
     out["resources"] = resources(summary, summary_path.parent)
     out["scanner_versions"] = summary.get("scanner_versions") or {}
+    out["scanners"] = scanner_coverage(summary)
+    out["complete"] = not incomplete(out["scanners"])
+    out["environment"] = summary.get("environment") or None
     out["source"] = {"results": str(summary_path), "expected": str(expected_path),
                      "commit": summary.get("commit")}
     return out
@@ -381,57 +414,91 @@ def combine(per_app: dict[str, dict]) -> dict:
     }
 
 
-def run_corpus(corpus: Path, out_dir: Path, scan_one, log=print,
-               layer: str | None = None) -> dict:
-    """Scan every fixture app with `scan_one(app_dir, app_out_dir)` and score
-    it. `scan_one` is injected so tests can replay recorded output."""
-    started = time.monotonic()
+def score_corpus(corpus: Path, out_dir: Path, layer: str | None = None,
+                 scan_seconds: dict[str, float] | None = None) -> dict:
+    """Score already-scanned fixture apps (out_dir/<app>/) at one layer."""
     per_app = {}
     for app in corpus_apps(corpus):
-        log(f"[bench] {app.name}")
-        app_out = out_dir / app.name
-        t0 = time.monotonic()
-        scan_one(app, app_out)
-        res = score_results(app_out, app / "expected.json", layer)
-        res["wall_seconds"] = round(time.monotonic() - t0, 2)
+        res = score_results(out_dir / app.name, app / "expected.json", layer)
+        res["wall_seconds"] = (scan_seconds or {}).get(app.name)
         per_app[app.name] = res
     layers = {r["layer"] for r in per_app.values()}
+    problems = [f"{app}: {c['name']} {c['status']}" + (f" ({c['detail']})" if c["detail"] else "")
+                for app, r in per_app.items() for c in incomplete(r.get("scanners", []))]
+    env = next((r.get("environment") for r in per_app.values() if r.get("environment")), None)
+    secs = [v for v in (scan_seconds or {}).values() if v is not None]
     return {"schema": SCHEMA_VERSION, "layer": layers.pop() if len(layers) == 1 else "mixed",
-            "wall_seconds": round(time.monotonic() - started, 2),
+            "complete": not problems, "scanner_problems": problems,
+            "environment": env,
+            "wall_seconds": round(sum(secs), 2) if secs else None,
             "overall": combine(per_app), "apps": per_app}
+
+
+def scan_corpus(corpus: Path, out_dir: Path, scan_one, log=print) -> dict[str, float]:
+    """Scan every fixture app once with `scan_one(app_dir, app_out_dir)`.
+    Injected so tests can replay recorded output. Returns seconds per app."""
+    seconds = {}
+    for app in corpus_apps(corpus):
+        log(f"[bench] scanning {app.name}")
+        t0 = time.monotonic()
+        scan_one(app, out_dir / app.name)
+        seconds[app.name] = round(time.monotonic() - t0, 2)
+    return seconds
+
+
+def run_corpus(corpus: Path, out_dir: Path, scan_one, log=print,
+               layer: str | None = None) -> dict:
+    """Scan once and score at one layer."""
+    secs = scan_corpus(corpus, out_dir, scan_one, log)
+    return score_corpus(corpus, out_dir, layer, secs)
 
 
 # --- history -------------------------------------------------------------
 
 HISTORY_KEYS = ("tp", "fp", "fn", "tn", "precision", "recall", "f1",
-                "false_positive_rate", "false_negative_rate", "duplicate_rate",
+                "false_positive_rate", "false_negative_rate", "findings",
+                "finding_precision", "duplicate_rate",
                 "unlabeled_findings", "total_scanner_seconds", "peak_memory_bytes")
 
 
 def history_entry(result: dict, name: str, commit: str | None,
-                  dataset: str = "dev", cache: str = "cold") -> dict:
+                  dataset: str = "dev", cache: str = "cold",
+                  source: str = "live", note: str = "") -> dict:
     """A compact, committable record of one run. `dataset` is dev or holdout;
-    `cache` is cold or cached, so the two kinds of run are never mixed."""
+    `cache` is cold or cached; `source` is live (a real container run) or
+    recorded (scored from saved scanner output). Different kinds are never
+    compared with each other."""
     o = overall_of(result)
     return {"schema": SCHEMA_VERSION, "name": name, "commit": commit,
             "recorded": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "dataset": dataset, "cache": cache, "layer": result.get("layer"),
+            "dataset": dataset, "cache": cache, "source": source, "note": note,
+            "layer": result.get("layer"),
             "overall": {k: o.get(k) for k in HISTORY_KEYS},
             "by_language": o.get("by_language") or result.get("by_language", {}),
             "by_category": o.get("by_category") or result.get("by_category", {}),
-            "missed": sorted(_missed(result))}
+            "missed": sorted(_missed(result)),
+            "complete": result.get("complete"),
+            "scanner_problems": result.get("scanner_problems")
+            or [f"{c['name']} {c['status']}" for c in incomplete(result.get("scanners", []))],
+            "environment": result.get("environment")}
 
 
 def save_history(entry: dict, history_dir: Path) -> Path:
     history_dir.mkdir(parents=True, exist_ok=True)
     stamp = entry["recorded"].replace(":", "").replace("-", "")
-    path = history_dir / f"{stamp}-{entry['dataset']}-{entry['name']}.json"
+    base = (f"{stamp}-{entry.get('source', 'live')}-{entry['dataset']}-"
+            f"{entry['cache']}-{entry.get('layer')}-{entry['name']}")
+    path, n = history_dir / f"{base}.json", 1
+    while path.exists():                  # never overwrite an earlier record
+        n += 1
+        path = history_dir / f"{base}-{n}.json"
     path.write_text(json.dumps(entry, indent=2) + "\n", encoding="utf-8")
     return path
 
 
 def load_history(history_dir: Path, dataset: str | None = None,
-                 cache: str | None = None, layer: str | None = None) -> list[dict]:
+                 cache: str | None = None, layer: str | None = None,
+                 source: str | None = None) -> list[dict]:
     entries = []
     for p in sorted(Path(history_dir).glob("*.json")):
         try:
@@ -440,7 +507,8 @@ def load_history(history_dir: Path, dataset: str | None = None,
             continue
         if (dataset and e.get("dataset") != dataset) or \
                 (cache and e.get("cache") != cache) or \
-                (layer and e.get("layer") != layer):
+                (layer and e.get("layer") != layer) or \
+                (source and e.get("source", "live") != source):
             continue
         e["_file"] = p.name
         entries.append(e)
@@ -460,9 +528,14 @@ def regression_against_history(result: dict, history: list[dict]) -> dict | None
 
 # --- comparing two runs --------------------------------------------------
 
-COMPARE_KEYS = ["precision", "recall", "f1", "false_positive_rate",
-                "false_negative_rate", "finding_precision", "duplicate_rate",
-                "unlabeled_findings", "total_scanner_seconds", "peak_memory_bytes"]
+# Detection accuracy: did Jarvis find the real bugs and avoid flagging safe
+# code? Counted per labeled case, so merging duplicates can't change it.
+ACCURACY_KEYS = ["tp", "fp", "fn", "tn", "precision", "recall", "f1",
+                 "false_positive_rate", "false_negative_rate"]
+# Report noise: how much a person has to read for the same detection.
+NOISE_KEYS = ["findings", "finding_precision", "duplicate_rate", "unlabeled_findings"]
+COST_KEYS = ["total_scanner_seconds", "peak_memory_bytes"]
+COMPARE_KEYS = ACCURACY_KEYS + NOISE_KEYS + COST_KEYS
 
 
 def overall_of(result: dict) -> dict:
@@ -471,8 +544,8 @@ def overall_of(result: dict) -> dict:
     if "apps" in result or "dataset" in result or "missed" not in result:
         return result["overall"]
     o = dict(result["overall"])
-    o.update({k: result.get(k) for k in ("finding_precision", "duplicate_rate",
-                                         "unlabeled_findings")})
+    o.update({k: result.get(k) for k in ("findings", "finding_precision",
+                                         "duplicate_rate", "unlabeled_findings")})
     o.update({k: result.get("resources", {}).get(k)
               for k in ("total_scanner_seconds", "peak_memory_bytes")})
     return o
@@ -488,8 +561,13 @@ def compare(before: dict, after: dict) -> dict:
                    and isinstance(y, (int, float)) else None}
     recall_drop = (rows["recall"]["change"] or 0) < 0
     newly_missed = sorted(set(_missed(after)) - set(_missed(before)))
+    newly_found = sorted(set(_missed(before)) - set(_missed(after)))
+    changed = lambda keys: any(rows[k]["change"] not in (None, 0) for k in keys)
     return {"metrics": rows, "recall_dropped": recall_drop or bool(newly_missed),
-            "newly_missed": newly_missed}
+            "newly_missed": newly_missed, "newly_found": newly_found,
+            "accuracy_changed": changed(ACCURACY_KEYS) or bool(newly_missed or newly_found),
+            "noise_changed": changed(NOISE_KEYS),
+            "complete": {"before": before.get("complete"), "after": after.get("complete")}}
 
 
 def _missed(result: dict) -> list[str]:
@@ -512,26 +590,49 @@ def _secs(v) -> str:
     return "n/a" if v is None else f"{v:.1f}s"
 
 
+def _coverage_lines(result: dict) -> list[str]:
+    problems = result.get("scanner_problems")
+    if problems is None:
+        problems = [f"{c['name']} {c['status']}" + (f" ({c['detail']})" if c["detail"] else "")
+                    for c in incomplete(result.get("scanners", []))]
+    if not problems:
+        return ["All applicable scanners finished.", ""]
+    return ["**Incomplete run.** These scanners did not finish, so the cases "
+            "they cover are *not assessed* (left out of every metric, not "
+            "counted as misses):", ""] + [f"- {p}" for p in problems] + [""]
+
+
 def to_markdown(result: dict) -> str:
+    from jarvis import environment as env_mod
     o = overall_of(result)
     lines = ["# Jarvis benchmark", "",
              f"Scored layer: **{result.get('layer', 'raw')}** "
-             "(raw = scanner output as reported; issues = after merging)", "",
-             "| Metric | Value |", "|:--|--:|",
-             f"| Cases | {o.get('cases', result.get('cases'))} |",
-             f"| True positives | {o['tp']} |",
-             f"| False positives | {o['fp']} |",
-             f"| False negatives (missed) | {o['fn']} |",
-             f"| True negatives | {o['tn']} |",
-             f"| Precision | {_pct(o['precision'])} |",
-             f"| Recall | {_pct(o['recall'])} |",
-             f"| F1 | {_pct(o['f1'])} |",
-             f"| False-positive rate | {_pct(o['false_positive_rate'])} |",
-             f"| Finding-level precision | {_pct(o.get('finding_precision'))} |",
-             f"| Duplicate rate | {_pct(o.get('duplicate_rate'))} |",
-             f"| Unlabeled findings | {o.get('unlabeled_findings')} |",
-             f"| Scanner time | {_secs(o.get('total_scanner_seconds'))} |",
-             f"| Peak scanner memory | {_mb(o.get('peak_memory_bytes'))} |"]
+             "(raw = scanner output as reported; issues = after merging)", ""]
+    lines += _coverage_lines(result)
+    lines += ["## Detection accuracy", "",
+              "Did Jarvis find the real vulnerabilities and leave safe code alone? "
+              "Counted per labeled case.", "",
+              "| Metric | Value |", "|:--|--:|",
+              f"| Cases assessed | {o.get('cases', result.get('cases'))} |",
+              f"| True positives (found) | {o['tp']} |",
+              f"| False negatives (missed) | {o['fn']} |",
+              f"| False positives (false alarms) | {o['fp']} |",
+              f"| True negatives | {o['tn']} |",
+              f"| Precision | {_pct(o['precision'])} |",
+              f"| Recall | {_pct(o['recall'])} |",
+              f"| F1 | {_pct(o['f1'])} |",
+              f"| False-positive rate | {_pct(o['false_positive_rate'])} |",
+              "", "## Report noise", "",
+              "How much a person has to read for the same detection. Merging "
+              "duplicates improves these, not detection accuracy.", "",
+              "| Metric | Value |", "|:--|--:|",
+              f"| Items reported | {o.get('findings', result.get('findings'))} |",
+              f"| Items inside a real vulnerability | {_pct(o.get('finding_precision'))} |",
+              f"| Duplicate rate | {_pct(o.get('duplicate_rate'))} |",
+              f"| Items outside every labeled case | {o.get('unlabeled_findings')} |",
+              "", "## Cost", "",
+              f"Scanner time {_secs(o.get('total_scanner_seconds'))}, peak scanner "
+              f"memory {_mb(o.get('peak_memory_bytes'))}."]
     for title, key in (("By language", "by_language"), ("By category", "by_category")):
         table = o.get(key) or result.get(key) or {}
         if table:
@@ -557,20 +658,41 @@ def to_markdown(result: dict) -> str:
             lines.append(f"| dependencies | {dep['tp']} | {dep['fp']} | "
                          f"{dep['fn']} | {dep['tn']} |")
         res = r.get("resources", {}).get("scanners", {})
-        if res:
-            lines += ["", "| Scanner | Status | Time | Peak memory | CPU |",
-                      "|:--|:--|--:|--:|--:|"]
-            for s, v in res.items():
-                lines.append(f"| {s} | {v['status']} | {_secs(v['wall_seconds'])} | "
-                             f"{_mb(v['peak_memory_bytes'])} | {_secs(v['cpu_seconds'])} |")
+        lines += ["", "| Scanner | Status | Detail | Time | Peak memory | CPU |",
+                  "|:--|:--|:--|--:|--:|--:|"]
+        for c in r.get("scanners", []):
+            v = res.get(c["name"], {})
+            lines.append(f"| {c['name']} | {c['status']} | {c['detail'] or ''} | "
+                         f"{_secs(v.get('wall_seconds'))} | {_mb(v.get('peak_memory_bytes'))} | "
+                         f"{_secs(v.get('cpu_seconds'))} |")
+    lines += ["", "## Environment", ""]
+    lines += [f"- {x}" for x in env_mod.describe(result.get("environment"))]
     return "\n".join(lines) + "\n"
 
 
 def compare_markdown(cmp: dict) -> str:
-    lines = ["| Metric | Before | After | Change |", "|:--|--:|--:|--:|"]
-    for k, v in cmp["metrics"].items():
-        lines.append(f"| {k} | {v['before']} | {v['after']} | {v['change']} |")
+    m = cmp["metrics"]
+
+    def table(keys):
+        out = ["| Metric | Before | After | Change |", "|:--|--:|--:|--:|"]
+        out += [f"| {k} | {m[k]['before']} | {m[k]['after']} | {m[k]['change']} |"
+                for k in keys]
+        return out
+
+    lines = ["## Detection accuracy", ""]
+    lines.append("Changed." if cmp["accuracy_changed"] else
+                 "**Unchanged**: the same cases were found, missed and falsely flagged.")
+    lines += [""] + table(ACCURACY_KEYS)
+    if cmp.get("newly_found"):
+        lines += ["", "Newly found: " + ", ".join(cmp["newly_found"])]
     if cmp["recall_dropped"]:
         lines += ["", "**Recall dropped.** Newly missed: "
                   + (", ".join(cmp["newly_missed"]) or "(rate only)")]
+    lines += ["", "## Report noise", ""]
+    lines.append("Changed." if cmp["noise_changed"] else "Unchanged.")
+    lines += [""] + table(NOISE_KEYS) + ["", "## Cost", ""] + table(COST_KEYS)
+    c = cmp.get("complete") or {}
+    if c.get("before") is False or c.get("after") is False:
+        lines += ["", "**Note:** at least one run was incomplete (a scanner failed); "
+                  "its uncovered cases were not assessed."]
     return "\n".join(lines) + "\n"

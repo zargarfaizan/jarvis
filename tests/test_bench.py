@@ -403,7 +403,9 @@ def test_cli_run_records_history_and_fails_on_regression(tmp_path, monkeypatch, 
     assert cli.main(args + ["--name", "one"]) == 0
     assert "first comparable run" in capsys.readouterr().out
     assert cli.main(args + ["--name", "two"]) == 0
-    assert len(list(hdir.glob("*.json"))) == 2
+    files = sorted(f.name for f in hdir.glob("*.json"))
+    assert len(files) == 4                    # raw and issues for each run
+    assert sum("-raw-" in f for f in files) == 2
     # Make the saved history look better than today: a regression.
     for f in hdir.glob("*.json"):
         e = json.loads(f.read_text())
@@ -411,3 +413,73 @@ def test_cli_run_records_history_and_fails_on_regression(tmp_path, monkeypatch, 
         f.write_text(json.dumps(e))
     assert cli.main(args + ["--name", "three"]) == 1
     assert cli.main(["bench", "history", "--history-dir", str(hdir)]) == 0
+
+
+def test_history_never_overwrites(tmp_path):
+    result = bench.run_corpus(FIXTURES, tmp_path / "a", replay_golden, log=lambda m: None)
+    entry = bench.history_entry(result, "same", "abc")
+    a = bench.save_history(entry, tmp_path / "h")
+    b = bench.save_history(entry, tmp_path / "h")
+    assert a != b and a.exists() and b.exists()
+
+
+def test_run_scores_both_layers_from_one_scan(tmp_path, monkeypatch, capsys):
+    scans = []
+    monkeypatch.setattr(cli.audit, "audit", lambda app, settings, out:
+                        (scans.append(app.name), replay_golden(app, out)))
+    assert cli.main(["bench", "run", "--corpus", str(FIXTURES), "-o", str(tmp_path),
+                     "--name", "x", "--no-history"]) == 0
+    assert sorted(scans) == ["javascript", "python"]          # scanned once each
+    out = capsys.readouterr().out
+    assert (tmp_path / "x" / "results.json").exists()
+    assert (tmp_path / "x" / "results-raw.json").exists()
+    assert "raw vs issues on the same scan" in out
+    assert "**Unchanged**: the same cases were found" in out   # dedup isn't detection
+
+
+def test_scanner_coverage_lists_every_scanner(tmp_path):
+    r = bench.score_results(GOLDEN / "python", FIXTURES / "python" / "expected.json")
+    cov = {c["name"]: c["status"] for c in r["scanners"]}
+    assert cov == {"semgrep": "ok", "bandit": "ok", "osv-scanner": "failed",
+                   "flawfinder": "not applicable"}
+    assert r["complete"] is False
+    md = bench.to_markdown(r)
+    assert "**Incomplete run.**" in md and "osv-scanner failed" in md
+    assert "## Detection accuracy" in md and "## Report noise" in md
+
+
+def test_old_results_say_coverage_not_recorded():
+    cov = bench.scanner_coverage({"statuses": [{"name": "semgrep", "status": "ok"}]})
+    assert {c["name"]: c["status"] for c in cov}["bandit"] == "not recorded"
+
+
+def test_compare_separates_accuracy_from_noise():
+    exp = FIXTURES / "python" / "expected.json"
+    raw = bench.score_results(GOLDEN / "python", exp, layer="raw")
+    merged = bench.score_results(GOLDEN / "python", exp, layer="issues")
+    cmp = bench.compare(raw, merged)
+    assert cmp["accuracy_changed"] is False and cmp["noise_changed"] is True
+    assert cmp["metrics"]["findings"]["after"] < cmp["metrics"]["findings"]["before"]
+
+
+def test_preserved_pre_and_post_m1_records():
+    """R: separate pre-M1 and post-M1 benchmarks are kept and comparable."""
+    hist = bench.load_history(REPO / "bench" / "history", source="recorded")
+    by_name = {e["name"]: e for e in hist}
+    pre, post = by_name["pre-m1"], by_name["post-m1"]
+    assert (pre["layer"], post["layer"]) == ("raw", "issues")
+    for k in ("tp", "fp", "fn", "tn", "precision", "recall"):
+        assert pre["overall"][k] == post["overall"][k], k     # detection identical
+    assert post["overall"]["duplicate_rate"] < pre["overall"]["duplicate_rate"]
+    assert pre["missed"] == post["missed"]
+    assert pre["complete"] is False and post["complete"] is False   # osv didn't run
+
+
+def test_live_runs_never_compare_against_recorded(tmp_path, monkeypatch, capsys):
+    hdir = tmp_path / "hist"
+    shutil.copytree(REPO / "bench" / "history", hdir)
+    monkeypatch.setattr(cli.audit, "audit", lambda app, settings, out:
+                        replay_golden(app, out))
+    assert cli.main(["bench", "run", "--corpus", str(FIXTURES), "-o", str(tmp_path / "o"),
+                     "--history-dir", str(hdir), "--name", "first-live"]) == 0
+    assert "first comparable run" in capsys.readouterr().out

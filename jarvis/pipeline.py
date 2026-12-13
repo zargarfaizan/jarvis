@@ -9,7 +9,8 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from jarvis import cwe, findings, fixes, sandbox, scanners, scope, workspace
+from jarvis import (cwe, environment, findings, fixes, sandbox, scanners, scope,
+                    workspace)
 from jarvis.redact import redact
 from jarvis.config import Settings
 from jarvis.github import GitHub
@@ -42,6 +43,10 @@ class ScanReport:
     scanner_versions: dict = field(default_factory=dict)
     image_id: str | None = None
     issues: list = field(default_factory=list)   # findings.Issue, merged
+    # Scanners that didn't apply (no matching files or lockfiles), so a
+    # report can say "not run" instead of silently omitting them.
+    not_applicable: list[str] = field(default_factory=list)
+    environment: dict = field(default_factory=dict)
 
 
 def scan(repo: str, settings: Settings, gh: GitHub, log=print) -> ScanReport:
@@ -87,9 +92,12 @@ def run_scanners(name: str, src_dir: Path, scans_dir: Path, settings: Settings,
     if not selected:
         log("      no supported languages or lockfiles found")
 
+    report.not_applicable = [s.name for s in scanners.SCANNERS if s not in selected]
     scans_dir.mkdir(parents=True, exist_ok=True)
     info = sandbox.image_info(runtime, settings.sandbox)
     report.image_id, report.scanner_versions = info.id, info.versions or {}
+    report.environment = environment.collect(
+        runtime, settings, info, {s.name: s.argv(list(langs)) for s in selected})
     for note in info.notes:
         log(f"      note: {note}")
     log(f"{step} running {len(selected)} scanner(s) in {runtime} sandbox")

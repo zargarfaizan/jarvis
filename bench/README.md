@@ -22,8 +22,8 @@ answers in comments. A test enforces this.
 ```bash
 jarvis setup                                  # once, or after pulling scanner changes
 jarvis bench run --name baseline              # scans every fixture app (needs Docker or Podman)
-jarvis bench run --name after-change
-jarvis bench compare bench/out/baseline/results.json bench/out/after-change/results.json
+jarvis bench history                          # every saved run, live and recorded
+jarvis bench compare bench/out/a/results.json bench/out/b/results.json
 ```
 
 `compare` exits with code 1 if recall dropped or any previously found case
@@ -49,13 +49,34 @@ visible on its own:
 
 | Layer | What is scored |
 |:--|:--|
-| `raw` | every scanner observation, as reported |
-| `issues` (default) | after normalization and merging into issues |
+| `raw` | every scanner observation, as reported: what Jarvis reported before M1 |
+| `issues` | after normalization and merging into issues (M1) |
 | `reviewed` (M4) | after AI review labels, scored separately from scanner-only results |
 
 ```bash
 jarvis bench score .jarvis bench/fixtures/python/expected.json --layer raw
 ```
+
+`bench run` scans once and scores both `raw` and `issues` (change with
+`--layers`), saves both to history, and prints them side by side.
+
+## Reading a result
+
+Every result has three parts, kept apart on purpose:
+
+- **Scanner coverage** at the top: each scanner is `ok`, `failed`, `timed
+  out`, `not applicable` (no matching files) or `not recorded`. If any
+  scanner failed, the run is marked incomplete and the cases it covers are
+  *not assessed*.
+- **Detection accuracy**: whether real vulnerabilities were found and
+  safe code left alone, per labeled case.
+- **Report noise**: how many items a person has to read. Merging
+  duplicates improves this and **cannot** change detection accuracy.
+
+Each result also records the environment: Jarvis commit (and whether it
+had local changes), scanner and rule versions, image id, scanner commands
+and settings (with a hash), OS, architecture, CPUs, memory, Python and
+container runtime versions.
 
 ## What the numbers mean
 

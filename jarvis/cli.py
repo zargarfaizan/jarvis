@@ -158,21 +158,42 @@ def cmd_bench_run(args, settings) -> int:
     def scan_one(app: Path, app_out: Path) -> None:
         audit.audit(app, settings, app_out)
 
-    result = bench.run_corpus(Path(args.corpus), out_dir, scan_one,
-                              layer=args.layer)
-    result["name"] = args.name
-    _write_bench(result, out_dir / "results.json", bench.to_markdown)
-    if args.no_history:
-        return 0
-    return _record_history(result, args)
+    # Scan once, score at every requested layer. By default both: `raw` is
+    # what Jarvis reported before M1, `issues` is after merging, so the two
+    # stay comparable on every run.
+    seconds = bench.scan_corpus(Path(args.corpus), out_dir, scan_one)
+    code = 0
+    for layer in args.layers:
+        result = bench.score_corpus(Path(args.corpus), out_dir, layer, seconds)
+        result["name"] = args.name
+        name = "results.json" if layer == args.layers[-1] else f"results-{layer}.json"
+        _write_bench(result, out_dir / name, bench.to_markdown)
+        if not args.no_history:
+            code = max(code, _record_history(result, args))
+    if len(args.layers) > 1:
+        before = bench.score_corpus(Path(args.corpus), out_dir, args.layers[0], seconds)
+        after = bench.score_corpus(Path(args.corpus), out_dir, args.layers[-1], seconds)
+        print(f"# {args.layers[0]} vs {args.layers[-1]} on the same scan\n")
+        print(bench.compare_markdown(bench.compare(before, after)))
+    return code
+
+
+def _layers(value: str) -> list[str]:
+    layers = [v.strip() for v in value.split(",") if v.strip()]
+    bad = [v for v in layers if v not in bench.LAYERS]
+    if bad or not layers:
+        raise argparse.ArgumentTypeError(
+            f"layers must be from {', '.join(bench.LAYERS)}")
+    return layers
 
 
 def _record_history(result: dict, args) -> int:
     hdir = Path(args.history_dir)
     previous = bench.load_history(hdir, dataset=args.dataset, cache=args.cache,
-                                  layer=result.get("layer"))
+                                  layer=result.get("layer"), source="live")
     entry = bench.history_entry(result, args.name,
-                                workspace.head_commit(PROJECT_ROOT),
+                                (result.get("environment") or {}).get("jarvis", {})
+                                .get("commit") or workspace.head_commit(PROJECT_ROOT),
                                 dataset=args.dataset, cache=args.cache)
     path = bench.save_history(entry, hdir)
     print(f"history: saved {path}")
@@ -190,13 +211,16 @@ def cmd_bench_history(args, settings) -> int:
     if not entries:
         print(f"no history in {args.history_dir}")
         return 0
-    print("| Recorded | Name | Dataset | Cache | Layer | Precision | Recall | FN |")
-    print("|:--|:--|:--|:--|:--|--:|--:|--:|")
+    print("| Recorded | Name | Source | Dataset | Cache | Layer | Precision | Recall "
+          "| Missed | Duplicates | Complete |")
+    print("|:--|:--|:--|:--|:--|:--|--:|--:|--:|--:|:--|")
     for e in entries:
         o = e["overall"]
-        print(f"| {e['recorded']} | {e['name']} | {e['dataset']} | {e['cache']} | "
-              f"{e.get('layer')} | {bench._pct(o.get('precision'))} | "
-              f"{bench._pct(o.get('recall'))} | {o.get('fn')} |")
+        print(f"| {e['recorded']} | {e['name']} | {e.get('source', 'live')} | "
+              f"{e['dataset']} | {e['cache']} | {e.get('layer')} | "
+              f"{bench._pct(o.get('precision'))} | {bench._pct(o.get('recall'))} | "
+              f"{o.get('fn')} | {bench._pct(o.get('duplicate_rate'))} | "
+              f"{'yes' if e.get('complete') else 'no'} |")
     return 0
 
 
@@ -295,8 +319,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="name for this run, e.g. baseline (default: run)")
     b.add_argument("-o", "--output", default="bench/out",
                    help="where results go (default: bench/out)")
-    b.add_argument("--layer", choices=bench.LAYERS,
-                   help="raw scanner output or merged issues (default: issues)")
+    b.add_argument("--layers", type=_layers, default=["raw", "issues"],
+                   help="comma-separated layers to score, e.g. raw,issues "
+                        "(default: both; raw = before M1 merging, issues = after)")
     b.add_argument("--dataset", choices=["dev", "holdout"], default="dev",
                    help="which labeled set this is; holdout runs are kept "
                         "separate (default: dev)")
