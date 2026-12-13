@@ -76,6 +76,9 @@ class Scanner:
     online: bool = False
     stdout_to_output: bool = False
     ok_codes: set[int] = field(default_factory=lambda: {0, 1})
+    # Scanners added after the first image: run only if the image's
+    # versions.json lists this key, so an older image still works.
+    image_key: str | None = None
 
 
 def walk(root: Path):
@@ -157,6 +160,44 @@ def parse_bandit(path: Path) -> list[Finding]:
                            "cwe": (r.get("issue_cwe") or {}).get("id"),
                            "end_line": (r.get("line_range") or [None])[-1]})
             for r in data.get("results", [])]
+
+
+def parse_gitleaks(path: Path) -> list[Finding]:
+    """Gitleaks runs with --redact; the secret and the matched text are
+    dropped here anyway, so no secret value is ever stored or shown."""
+    data = _load(path) or []
+    out = []
+    for r in data if isinstance(data, list) else []:
+        rule = r.get("RuleID", "?")
+        desc = (r.get("Description") or rule).strip()
+        out.append(Finding(
+            "gitleaks", rule, "HIGH", _strip(r.get("File", "")), r.get("StartLine"),
+            f"{desc}. A credential-like value is committed here (value not shown).",
+            extra={"cwe": "CWE-798", "confidence": "MEDIUM",
+                   "end_line": r.get("EndLine"),
+                   "entropy": round(float(r.get("Entropy") or 0), 2)}))
+    return out
+
+
+def _gitleaks_argv(_langs: list[str]) -> list[str]:
+    # Jarvis's own config and an empty ignore folder; see Dockerfile.scanner.
+    return ["gitleaks", "dir", "/src", "--no-banner", "--no-color",
+            "--config", "/etc/jarvis/gitleaks.toml",
+            "--gitleaks-ignore-path", "/etc/jarvis/gitleaks-ignore",
+            "--redact", "--report-format", "json", "--report-path", "/out/gitleaks.json",
+            "--max-target-megabytes", "5", "--log-level", "warn"]
+
+
+# Files a repository can use to silence a scanner. Jarvis honors them like
+# inline suppressions (they are the authors' recorded decisions) but says
+# so in the report, since a hostile repository could use them to hide code.
+SUPPRESSION_FILES = {".semgrepignore": "semgrep", ".gitleaksignore": "gitleaks",
+                     ".bandit": "bandit"}
+
+
+def suppression_files(root: Path) -> list[str]:
+    return sorted(f"{name} ({tool})" for name, tool in SUPPRESSION_FILES.items()
+                  if (root / name).is_file())
 
 
 SARIF_LEVELS = {"error": "HIGH", "warning": "MEDIUM", "note": "LOW"}
@@ -273,6 +314,10 @@ SCANNERS = [
                             "/src"],
             output="flawfinder.sarif", parse=parse_sarif("flawfinder"),
             stdout_to_output=True),
+    Scanner("gitleaks",
+            applies=lambda langs, lockfiles: bool(langs) or bool(lockfiles),
+            argv=_gitleaks_argv, output="gitleaks.json", parse=parse_gitleaks,
+            image_key="gitleaks"),
     Scanner("osv-scanner",
             applies=lambda _, lockfiles: bool(lockfiles),
             argv=lambda _: osv_argv(offline=False),

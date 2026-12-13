@@ -401,6 +401,56 @@
       "package": "jsonwebtoken",
       "vulnerable": false,
       "note": "no known advisories for 9.0.2 when labeled"
+    },
+    {
+      "id": "js-secret-client",
+      "kind": "code",
+      "path": "src/config.js",
+      "lines": [
+        [
+          2,
+          2
+        ]
+      ],
+      "anchors": [
+        "const client_secret ="
+      ],
+      "cwe": "CWE-798",
+      "vulnerable": true,
+      "note": "client secret committed to code"
+    },
+    {
+      "id": "js-secret-from-env",
+      "kind": "code",
+      "path": "src/config.js",
+      "lines": [
+        [
+          4,
+          4
+        ]
+      ],
+      "anchors": [
+        "const exampleSecret ="
+      ],
+      "cwe": "CWE-798",
+      "vulnerable": false,
+      "note": "secret read from the environment"
+    }
+  ],
+  "changes": [
+    {
+      "date": "2026-12-13",
+      "case": "js-secret-client",
+      "from": null,
+      "to": "vulnerable",
+      "why": "added in M6 with secret scanning (gitleaks)"
+    },
+    {
+      "date": "2026-12-13",
+      "case": "js-secret-from-env",
+      "from": null,
+      "to": "safe",
+      "why": "added in M6 with secret scanning (gitleaks)"
     }
   ]
 }

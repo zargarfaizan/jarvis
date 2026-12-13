@@ -20,6 +20,7 @@ of them are HIGH or worse.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from jarvis import auditlog, authz, safegit, sandbox, scanners
@@ -63,6 +64,42 @@ def changed_files(root: Path, since: str) -> set[str]:
             f"could not diff against {since!r}: {p.stderr.strip()} "
             "(in CI, check out with fetch-depth: 0 so the base branch exists)")
     return {line.strip() for line in p.stdout.splitlines() if line.strip()}
+
+
+# CI systems that say which branch a pull request targets (A8).
+BASE_BRANCH_VARS = ("GITHUB_BASE_REF", "CI_MERGE_REQUEST_TARGET_BRANCH_NAME",
+                    "BITBUCKET_PR_DESTINATION_BRANCH", "SYSTEM_PULLREQUEST_TARGETBRANCH")
+
+
+def _ref_exists(root: Path, ref: str) -> bool:
+    p = safegit.run(["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], cwd=root,
+                    timeout=30)
+    return p.returncode == 0
+
+
+def resolve_base(root: Path, value: str | None, env: dict | None = None,
+                 log=print) -> str | None:
+    """`--changed-since auto`: the pull request's base branch when a CI
+    system names one, else origin/main or origin/master if present, else
+    the whole tree (with a message). Any other value is used as given."""
+    if value != "auto":
+        return value
+    env = os.environ if env is None else env
+    for var in BASE_BRANCH_VARS:
+        branch = (env.get(var) or "").strip().removeprefix("refs/heads/")
+        if branch:
+            ref = f"origin/{branch}"
+            if _ref_exists(root, ref):
+                log(f"      --changed-since auto: {ref} (from {var})")
+                return ref
+            raise AuditError(f"{var} names {branch!r} but {ref} is not available "
+                             "(in CI, check out with fetch-depth: 0)")
+    for ref in ("origin/main", "origin/master"):
+        if _ref_exists(root, ref):
+            log(f"      --changed-since auto: {ref} (no pull request base found)")
+            return ref
+    log("      --changed-since auto: no base branch found; reporting the whole tree")
+    return None
 
 
 def only_changed(findings: list[scanners.Finding],

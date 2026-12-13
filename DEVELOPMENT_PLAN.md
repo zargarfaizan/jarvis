@@ -275,6 +275,24 @@ target -> authz (fail closed, logged) -> clone/reuse (safegit) -> context profil
   names its merged issue instead. The `--fail-on` gate is unchanged, so
   exit codes are backward compatible; a person's verdict changes the
   report, and an in-code suppression with a reason changes the gate.
+- **D21 No incremental Semgrep yet.** The M3 cache already makes an
+  unchanged rerun take under a second. Reusing per-file results after a
+  partial change needs per-file hashes and merging, and gets cross-file
+  findings wrong if Semgrep's analysis ever spans files. It returns when a
+  measured large repository shows full rescans are the bottleneck.
+- **D22 CodeQL not added.** The CodeQL CLI's license allows use on
+  open-source code and for academic research, not on private code in
+  general, which is a main use of `jarvis audit`. It also adds about 1 GB
+  to the image. Users who can use it can run it themselves and upload SARIF.
+- **D23 Variant hunting deferred.** Turning an advisory's fix commit into a
+  rule that finds the same bug elsewhere needs either a person writing the
+  rule or AI generation that would need its own benchmark. Not started
+  without that.
+- **D24 A repository's own suppression files are honored and reported.**
+  `.semgrepignore`, `.gitleaksignore` and inline `nosemgrep`/`nosec` are the
+  authors' decisions, but a hostile repository could use them to hide code,
+  so every report lists them under limitations. Gitleaks always uses
+  Jarvis's own config, never the repository's `.gitleaks.toml`.
 - **D19 User settings only.** Claude Code runs with `--setting-sources
   user` from an empty folder, so no project's settings, hooks or
   CLAUDE.md load. The user's own hooks and plugins still load; `doctor`
@@ -524,11 +542,15 @@ Acceptance criteria
 ### M6 Coverage and performance
 
 Tasks
-- [ ] Gitleaks for secrets (findings redacted before storage).
+- [x] Gitleaks for secrets (findings redacted before storage).
 - [ ] Incremental Semgrep on changed files when a cached full scan exists.
-- [ ] Bounded parallel scanners (default 2), within existing limits.
+      Deferred (D21).
+- [x] Bounded parallel scanners (default 2), within existing limits.
 - [ ] Variant hunting from fix commits of advisories `discover` collects.
-- [ ] CodeQL as an optional scanner.
+      Deferred (D23).
+- [ ] CodeQL as an optional scanner. Not added (D22).
+- [x] CI mode that detects the pull request base (A8), documented exit codes.
+- [x] Process memory measured separately from page cache.
 
 Tests
 - Gitleaks normalization and redaction; incremental scan picks only changed
@@ -761,10 +783,25 @@ AI review is documented as unmeasured.
 | `scan` writes the same set with links to the scanned commit | yes | yes | not exercised (CI uses local fixtures) |
 | CWE to OWASP Top 10 reference table | no: issues keep the OWASP tags Semgrep provides; a separate table was left out to avoid unmaintained data | — | — |
 
+### M6 Coverage and performance
+
+| Item | Implemented | Tested here | Verified in CI (real Docker) |
+|:--|:--|:--|:--|
+| Gitleaks 8.30.1, pinned by SHA-256, own config, offline container | yes | parsing, config, Dockerfile pins | runs with no network; secret issues found |
+| Secret value never stored (redacted run, value dropped in parsing) | yes | yes | grep of reports, audit log and memory database |
+| Repository suppression files listed in limitations (D24) | yes | yes | — |
+| Older images: gitleaks skipped with a rebuild hint | yes | yes | — |
+| Parallel scanners, limit respected, fixed report order | yes | limits 1, 2, 3; Ctrl-C and STOP while parallel | same issues with 1 and 2 workers, both timed |
+| `--changed-since auto` | yes | env vars, fallbacks, hostile branch names | on the pull request run |
+| Process memory sampled separately from page cache | yes | wrapper output | numbers in the CI benchmark |
+| 4 new labeled secret cases (2 real, 2 look-alikes) | yes | golden replay updated | live recall in CI |
+
 ## 12. Progress log
 
 | Date | Milestone | Notes |
 |:--|:--|:--|
+| 2026-12-13 | M4 and M5 merged; holdout | OWASP BenchmarkPython holdout (242 cases, 86 vulnerable), first run, live in CI on main after the M3 merge: precision 59.6%, recall 65.1%, false-positive rate 24.4%. Dev set on the same run: precision 54.9%, recall 57.1%. Nothing was tuned on either. |
+| 2026-12-13 | M6 | Secret scanning (gitleaks), parallel scanners, `--changed-since auto`, process-memory metric, 4 new labeled secret cases. Incremental Semgrep, variant hunting and CodeQL deferred or declined (D21 to D23). |
 | 2026-12-13 | M5 | `report.json` as the single source; `report.md`, per-issue pages and CSV rendered from it; issues grouped by verification state; evidence strength, fix and regression test per issue; limitations; SARIF tagged with issue ids (D20). Exit codes unchanged. |
 | 2026-12-13 | M4 | App profile and context bundles, analyst/challenger review with the D9 rule, verified citations (D17), Claude Code subscription provider with refusal of API or cloud billing, local and manual providers, paid API off by default, cache, budget, pause on usage limit and resume, `reviewed` benchmark layer. Tested with scripted replies and a fake `claude`; not measured with a real model (D16 to D19). |
 | 2026-12-12 | M0 | Repository review and plan. |

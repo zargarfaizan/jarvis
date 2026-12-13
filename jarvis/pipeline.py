@@ -8,6 +8,7 @@ import shutil
 import time
 import uuid
 from collections import Counter
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -54,6 +55,8 @@ class ScanReport:
     state: str = "complete"   # complete | incomplete | interrupted
     mode: str = "standard"
     not_in_mode: list[str] = field(default_factory=list)
+    # The repository's own scanner-suppression files, which were honored.
+    suppression_files: list[str] = field(default_factory=list)
     metrics: dict = field(default_factory=dict)
     # Memory (M3): which assessment this is, whether results were reused
     # from an identical earlier run, and issues that disappeared since then.
@@ -211,6 +214,7 @@ def run_scanners(name: str, src_dir: Path, scans_dir: Path, settings: Settings,
     applicable = scanners.select(langs, lockfiles, "standard")
     report.not_applicable = [s.name for s in scanners.SCANNERS if s not in applicable]
     report.not_in_mode = [s.name for s in applicable if s not in selected]
+    report.suppression_files = scanners.suppression_files(src_dir)
     scans_dir.mkdir(parents=True, exist_ok=True)
     info = image or sandbox.image_info(runtime, settings.sandbox)
     report.image_id, report.scanner_versions = info.id, info.versions or {}
@@ -223,83 +227,126 @@ def run_scanners(name: str, src_dir: Path, scans_dir: Path, settings: Settings,
     report.environment = environment.collect(runtime, settings, info, commands)
     for note in info.notes:
         log(f"      note: {note}")
-    log(f"{step} running {len(selected)} scanner(s) in {runtime} sandbox")
+    workers = max(1, min(settings.sandbox.parallel, len(selected) or 1))
+    log(f"{step} running {len(selected)} scanner(s) in {runtime} sandbox"
+        + (f", up to {workers} at a time" if workers > 1 else ""))
+
+    def run_one(s, decision):
+        """Run one scanner container; returns its status and findings."""
+        argv, src, mounts, env = commands[s.name], src_dir, [], {}
+        fresh, needed = False, set()
+        if s.online:
+            # Lockfiles only; the source tree is never in this container.
+            src = scans_dir / ".dependency-files"
+            needed = ecosystems_for(mirror_lockfiles(src_dir, src))
+            db = settings.osv_db_path()
+            db.mkdir(parents=True, exist_ok=True)
+            fresh = osv_db_fresh(db, settings.sandbox.osv_db_max_age_hours, needed)
+            env = {"OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "/osvdb"}
+            mounts = [(db, "/osvdb", "ro" if fresh else "rw")]
+            argv = scanners.osv_argv(offline=fresh)
+        online = s.online and not fresh
+        how = ("lockfiles only, downloading vulnerability database" if online
+               else "lockfiles only, offline with cached database" if s.online
+               else "offline")
+        started = time.monotonic()
+        kwargs = dict(online=online, metrics_name=s.name if info.has_wrapper else None,
+                      decision=decision if not s.online or online
+                      else _offline_decision(decision),
+                      log=audit, run_id=run_id, mounts=mounts, env=env)
+        if workers == 1:
+            with progress.step(f"{s.name} ({how})") as tick:
+                res = sandbox.run(runtime, settings.sandbox, src, scans_dir, argv, **kwargs)
+                tick["suffix"] = "" if res.returncode in s.ok_codes else \
+                    f" (exit {res.returncode})"
+        else:
+            # Several at once: plain lines, since spinners would interleave.
+            log(f"      {s.name} ({how}): started")
+            res = sandbox.run(runtime, settings.sandbox, src, scans_dir, argv, **kwargs)
+        elapsed = round(time.monotonic() - started, 2)
+        if workers > 1:
+            log(f"      {s.name}: done in {elapsed}s"
+                + ("" if res.returncode in s.ok_codes else f" (exit {res.returncode})"))
+        out_path = scans_dir / s.output
+        if s.stdout_to_output:
+            out_path.write_text(res.stdout, encoding="utf-8")
+        if res.timed_out:
+            return ScannerStatus(s.name, "timed out", online=s.online,
+                                 duration_s=elapsed), []
+        if res.returncode not in s.ok_codes:
+            tail = (res.stderr or res.stdout).strip().splitlines()[-3:]
+            return ScannerStatus(s.name, "failed", online=s.online,
+                                 detail=f"exit {res.returncode}: {' | '.join(tail)}",
+                                 duration_s=elapsed), []
+        if s.online and online:
+            record_osv_download(settings.osv_db_path(),
+                                settings.sandbox.osv_db_max_age_hours, needed)
+        found = s.parse(out_path)
+        return ScannerStatus(s.name, "ok", len(found), online=s.online,
+                             duration_s=elapsed), found
+
+    results: dict[str, tuple] = {}
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="jarvis-scan")
     try:
+        futures = {}
         for s in selected:
             if stop_requested(settings):
                 raise Interrupted("stopped: a STOP file is in the work folder",
                                   "delete the STOP file to run again")
             if s.name in done and (scans_dir / s.output).exists():
                 found = s.parse(scans_dir / s.output)
-                report.findings.extend(found)
-                report.statuses.append(ScannerStatus(s.name, "ok", len(found),
-                                                     online=s.online,
-                                                     detail="reused from the interrupted run"))
+                results[s.name] = (ScannerStatus(s.name, "ok", len(found), online=s.online,
+                                                 detail="reused from the interrupted run"),
+                                   found)
                 log(f"      {s.name}: reused from the interrupted run")
+                continue
+            if s.image_key and s.image_key not in (info.versions or {}):
+                results[s.name] = (ScannerStatus(
+                    s.name, "skipped", online=s.online,
+                    detail="not in this scanner image; run `jarvis setup` to rebuild"), [])
+                log(f"      {s.name}: skipped (not in this scanner image; run "
+                    "`jarvis setup` to rebuild)")
                 continue
             method = "dependency" if s.online else "static"
             decision = decisions.get(method)
             if decision is None or not decision.allowed:
                 why = "; ".join(decision.reasons) if decision else "no authorization"
-                report.statuses.append(ScannerStatus(
-                    s.name, "skipped", online=s.online,
-                    detail=f"not authorized: {why}"))
+                results[s.name] = (ScannerStatus(s.name, "skipped", online=s.online,
+                                                 detail=f"not authorized: {why}"), [])
                 log(f"      {s.name}: skipped (not authorized)")
                 continue
-            argv, src, mounts, env = commands[s.name], src_dir, [], {}
-            fresh = False
-            if s.online:
-                # Lockfiles only; the source tree is never in this container.
-                src = scans_dir / ".dependency-files"
-                needed = ecosystems_for(mirror_lockfiles(src_dir, src))
-                db = settings.osv_db_path()
-                db.mkdir(parents=True, exist_ok=True)
-                fresh = osv_db_fresh(db, settings.sandbox.osv_db_max_age_hours, needed)
-                env = {"OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "/osvdb"}
-                mounts = [(db, "/osvdb", "ro" if fresh else "rw")]
-                argv = scanners.osv_argv(offline=fresh)
-            online = s.online and not fresh
-            mode = ("lockfiles only, downloading vulnerability database" if online
-                    else "lockfiles only, offline with cached database" if s.online
-                    else "offline")
-            started = time.monotonic()
-            with progress.step(f"{s.name} ({mode})") as tick:
-                res = sandbox.run(runtime, settings.sandbox, src, scans_dir, argv,
-                                  online=online,
-                                  metrics_name=s.name if info.has_wrapper else None,
-                                  decision=decision if not s.online or online
-                                  else _offline_decision(decision),
-                                  log=audit, run_id=run_id, mounts=mounts, env=env)
-                tick["suffix"] = "" if res.returncode in s.ok_codes else \
-                    f" (exit {res.returncode})"
-            elapsed = round(time.monotonic() - started, 2)
-            out_path = scans_dir / s.output
-            if s.stdout_to_output:
-                out_path.write_text(res.stdout, encoding="utf-8")
-            if res.timed_out:
-                report.statuses.append(ScannerStatus(s.name, "timed out",
-                                                     online=s.online,
-                                                     duration_s=elapsed))
-                continue
-            if res.returncode not in s.ok_codes:
-                tail = (res.stderr or res.stdout).strip().splitlines()[-3:]
-                report.statuses.append(ScannerStatus(
-                    s.name, "failed", online=s.online,
-                    detail=f"exit {res.returncode}: {' | '.join(tail)}",
-                    duration_s=elapsed))
-                continue
-            if s.online and online:
-                record_osv_download(settings.osv_db_path(),
-                                    settings.sandbox.osv_db_max_age_hours, needed)
-            found = s.parse(out_path)
+            futures[pool.submit(run_one, s, decision)] = s
+        pending = set(futures)
+        while pending:
+            finished, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+            error = None
+            for fut in finished:
+                s = futures[fut]
+                try:
+                    results[s.name] = fut.result()
+                except BaseException as e:          # an interrupt inside a worker
+                    error = error or e
+                    continue
+                if results[s.name][0].status == "ok" and on_scanner:
+                    on_scanner(s.name, "ok")        # checkpoint before re-raising
+            if error is not None:
+                raise error
+            if pending and stop_requested(settings):
+                raise Interrupted("stopped: a STOP file is in the work folder",
+                                  "delete the STOP file to run again")
+        pool.shutdown(wait=True)
+        # Fixed order, whatever finished first, so reports are reproducible.
+        for s in selected:
+            status, found = results[s.name]
+            report.statuses.append(status)
             report.findings.extend(found)
-            report.statuses.append(ScannerStatus(s.name, "ok", len(found),
-                                                 online=s.online,
-                                                 duration_s=elapsed))
-            if on_scanner:
-                on_scanner(s.name, "ok")
     except (KeyboardInterrupt, Interrupted) as e:
+        pool.shutdown(wait=False, cancel_futures=True)
         killed = sandbox.kill_run(runtime, run_id)
+        for s in selected:                     # what finished before the stop
+            if s.name in results:
+                report.statuses.append(results[s.name][0])
+                report.findings.extend(results[s.name][1])
         report.state = "interrupted"
         audit.write("stop", run_id=run_id, reason=str(e) or "Ctrl-C",
                     containers_killed=len(killed))
@@ -327,6 +374,7 @@ def assessment_metrics(report: "ScanReport", scans_dir: Path) -> dict:
                 m = {}
         per[st.name] = {"status": st.status, "seconds": st.duration_s,
                         "peak_memory_bytes": m.get("peak_memory_bytes"),
+                        "peak_anon_memory_bytes": m.get("peak_anon_memory_bytes"),
                         "cpu_seconds": m.get("cpu_seconds")}
     sev, outcome = {}, {}
     for i in report.issues:

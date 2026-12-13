@@ -58,8 +58,10 @@ def test_labels_are_not_in_the_source():
 # --- golden baseline (regression) ----------------------------------------
 
 BASELINE = {  # current version, recorded 2026-12-12 (see bench/golden/*/README.md)
-    "python": {"tp": 16, "fp": 5, "fn": 1, "tn": 9},
-    "javascript": {"tp": 8, "fp": 2, "fn": 4, "tn": 7},
+    # The secret cases added in M6 postdate the recording: one miss and one
+    # correct pass per app from them.
+    "python": {"tp": 16, "fp": 5, "fn": 2, "tn": 10},
+    "javascript": {"tp": 8, "fp": 2, "fn": 5, "tn": 8},
 }
 
 
@@ -204,7 +206,7 @@ def test_metrics_wrapper_passes_exit_code_and_writes_file(tmp_path):
                        capture_output=True, text=True, env=env)
     assert p.returncode == 3 and p.stdout.strip() == "out"
     data = json.loads((tmp_path / "demo.metrics.json").read_text())
-    assert set(data) == {"peak_memory_bytes", "cpu_seconds"}
+    assert set(data) == {"peak_memory_bytes", "peak_anon_memory_bytes", "cpu_seconds"}
 
 
 def test_dockerfile_installs_wrapper_and_versions():
@@ -270,7 +272,10 @@ def test_run_scanners_records_time_and_versions(tmp_path, monkeypatch):
     assert report.scanner_versions == {"semgrep": "9.9"}
     assert report.image_id == "sha256:img"
     assert seen == ["semgrep", "bandit"]                 # wrapper names passed
-    assert all(s.duration_s is not None for s in report.statuses)
+    assert all(s.duration_s is not None for s in report.statuses if s.status == "ok")
+    # an image built before gitleaks was added: skipped and said so, not failed
+    gl = next(s for s in report.statuses if s.name == "gitleaks")
+    assert gl.status == "skipped" and "jarvis setup" in gl.detail
     saved = json.loads((tmp_path / "scans" / "summary.json").read_text())
     assert saved["scanner_versions"] == {"semgrep": "9.9"}
 
@@ -296,8 +301,8 @@ def replay_complete(app: Path, out: Path) -> None:
 def test_run_corpus_with_recorded_output(tmp_path):
     result = bench.run_corpus(FIXTURES, tmp_path, replay_golden, log=lambda m: None)
     o = result["overall"]
-    assert (o["tp"], o["fp"], o["fn"], o["tn"]) == (24, 7, 5, 16)
-    assert o["cases"] == 52
+    assert (o["tp"], o["fp"], o["fn"], o["tn"]) == (24, 7, 7, 18)
+    assert o["cases"] == 56
     assert set(result["apps"]) == set(APPS)
     assert "Recall" in bench.to_markdown(result)
 

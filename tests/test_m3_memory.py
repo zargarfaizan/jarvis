@@ -28,7 +28,7 @@ def names(state):
 def test_unchanged_code_reuses_results_without_containers(env, tmp_path):
     src, settings, state = env
     first = do_audit(src, settings, tmp_path / "o1")
-    assert sorted(names(state)) == ["bandit", "osv-scanner", "semgrep"]
+    assert sorted(names(state)) == ["bandit", "gitleaks", "osv-scanner", "semgrep"]
     state["runs"].clear()
     second = do_audit(src, settings, tmp_path / "o2")
     assert names(state) == []                                  # 0 containers
@@ -129,6 +129,7 @@ def test_targets_are_isolated(env, tmp_path):
 
 def test_resume_reruns_only_what_did_not_finish(env, tmp_path):
     src, settings, state = env
+    settings.sandbox.parallel = 1          # deterministic order for this test
     state["interrupt"] = "bandit"
     with pytest.raises(pipeline.Interrupted):
         do_audit(src, settings, tmp_path / "o1")
@@ -138,7 +139,7 @@ def test_resume_reruns_only_what_did_not_finish(env, tmp_path):
     state["interrupt"], state["runs"] = None, []
     report = do_audit(src, settings, tmp_path / "o1", resume_id=row["id"], use_cache=False)
     assert "semgrep" not in names(state)                        # 0 repeated steps
-    assert sorted(names(state)) == ["bandit", "osv-scanner"]
+    assert sorted(names(state)) == ["bandit", "gitleaks", "osv-scanner"]
     assert report.state == "complete" and mem.get(row["id"])["state"] == "complete"
     sem = next(s for s in report.statuses if s.name == "semgrep")
     assert "reused" in sem.detail
@@ -163,7 +164,7 @@ def test_cli_resume_and_history(env, tmp_path, capsys, monkeypatch):
 def test_modes_pick_scanners_and_quick_rules(env, tmp_path):
     src, settings, state = env
     report = do_audit(src, settings, tmp_path / "o1", mode="quick")
-    assert sorted(names(state)) == ["osv-scanner", "semgrep"]   # no bandit in quick
+    assert sorted(names(state)) == ["gitleaks", "osv-scanner", "semgrep"]   # no bandit in quick
     assert report.not_in_mode == ["bandit"]
     sem = next(r for r in state["runs"] if r["name"] == "semgrep")
     assert any(a.startswith("/rules-quick/") for a in sem["argv"])
@@ -198,7 +199,7 @@ def test_metrics_recorded_per_assessment(env, tmp_path):
     m = memory.Memory(settings.memory_path()).history()[0]["metrics"]
     assert m["issues"] == len(report.issues) and m["observations"] == len(report.findings)
     assert m["cache"] == "miss" and m["wall_seconds"] >= 0
-    assert set(m["scanners"]) == {"semgrep", "bandit", "osv-scanner"}
+    assert set(m["scanners"]) == {"semgrep", "bandit", "gitleaks", "osv-scanner"}
     assert sum(m["by_severity"].values()) == len(report.issues)
 
 

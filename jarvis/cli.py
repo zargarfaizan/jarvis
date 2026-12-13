@@ -107,6 +107,7 @@ def cmd_audit(args, settings) -> int:
     if args.ai_fix and not os.environ.get(ai.API_KEY_ENV):
         # Fail before a long scan, not after it.
         raise ai.AIError(f"--ai-fix needs an API key in {ai.API_KEY_ENV}")
+    args.changed_since = audit.resolve_base(root, args.changed_since)
     report, findings = audit.audit(root, settings, out_dir,
                                    changed_since=args.changed_since,
                                    mode=args.mode, use_cache=not args.no_cache,
@@ -523,7 +524,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="folder to scan (default: current folder)")
     s.add_argument("--changed-since", metavar="REF",
                    help="only report findings in files changed since REF "
-                        "(e.g. origin/main); the whole tree is still scanned")
+                        "(e.g. origin/main, or `auto` for the pull request's base "
+                        "branch in CI); the whole tree is still scanned")
     s.add_argument("--fail-on", choices=audit.FAIL_CHOICES, default="high",
                    help="lowest severity that fails the run (default: high)")
     s.add_argument("--sarif", metavar="FILE",

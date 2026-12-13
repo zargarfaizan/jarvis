@@ -127,6 +127,10 @@ def limitations(report, changed_since: str | None, ai: dict | None) -> list[str]
         if s.status != "ok":
             out.append(f"{s.name} {s.status}" + (f" ({s.detail})" if s.detail else "")
                        + ": its kind of issue may be missing from this report.")
+    if getattr(report, "suppression_files", None):
+        out.append("The repository's own suppression files were honored: "
+                   + ", ".join(report.suppression_files) + ". Review them; they can "
+                   "hide findings.")
     if report.not_in_mode:
         out.append(f"Not run in {report.mode} mode: {', '.join(report.not_in_mode)}.")
     if report.mode == "quick":

@@ -11,6 +11,7 @@ third-party code, data, rules or benchmarks adds a row here first.
 | Bandit | Separate tool in the scanner image | Apache-2.0 | Used unmodified |
 | Flawfinder | Separate tool in the scanner image | GPL-2.0-or-later | Not linked into Jarvis; used unmodified |
 | osv-scanner | Separate binary in the scanner image | Apache-2.0 | Used unmodified |
+| gitleaks and its default rules (`config/gitleaks.toml`) | Separate binary and config downloaded into the scanner image at build time, pinned by SHA-256 | MIT | Used unmodified; Jarvis's wrapper config only extends it |
 | OSV vulnerability data | Queried at scan time, not stored in the repo | Varies by source (for example GitHub advisories are CC-BY-4.0) | Link each advisory to its osv.dev page (done in every issue); check a source's terms before storing its data |
 | OWASP BenchmarkPython | Benchmark test data, downloaded at run time by `jarvis bench external` and pinned to a commit; never copied into this repository | GPL-3.0 | Not distributed with Jarvis and not linked; used only as input to scanners |
 | pydantic | Python dependency | MIT | Keep license notice when redistributing |

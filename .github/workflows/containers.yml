@@ -91,6 +91,48 @@ jobs:
           python scripts/ci_check_isolation.py ~/.local/state/jarvis/audit-log.jsonl
           cp ~/.local/state/jarvis/audit-log.jsonl audit-log.jsonl
 
+      - name: Parallel versus one-at-a-time scanners (same code, warm database)
+        run: |
+          printf '[sandbox]\nparallel = 1\n' > one-at-a-time.toml
+          start=$(date +%s.%N)
+          jarvis -c one-at-a-time.toml audit bench/fixtures/python --no-cache --fail-on none -o seq > /dev/null
+          mid=$(date +%s.%N)
+          jarvis audit bench/fixtures/python --no-cache --fail-on none -o par | tee par.txt
+          end=$(date +%s.%N)
+          python - "$start" "$mid" "$end" <<'PY'
+          import sys
+          a, b, c = map(float, sys.argv[1:])
+          print(f"one at a time: {b - a:.1f}s; parallel (2): {c - b:.1f}s")
+          PY
+          diff <(python -c "import json;print(sorted(i['fingerprint'] for i in json.load(open('seq/report.json'))['issues']))") \
+               <(python -c "import json;print(sorted(i['fingerprint'] for i in json.load(open('par/report.json'))['issues']))")
+          echo "same issues either way"
+
+      - name: Secret scanning ran in its own offline container
+        run: |
+          python - <<'PY'
+          import json, os
+          log = os.path.expanduser("~/.local/state/jarvis/audit-log.jsonl")
+          entries = [json.loads(l) for l in open(log) if l.strip()]
+          gl = [e for e in entries if e["event"] == "container"
+                and any(a == "gitleaks" for a in e["command"])]
+          assert gl, "gitleaks never ran"
+          assert all(e["network"] == "none" for e in gl), [e["network"] for e in gl]
+          print(f"{len(gl)} gitleaks containers, all without network")
+          PY
+          python -c "import json;r=json.load(open('par/report.json'));s=[i for i in r['issues'] if 'gitleaks' in i['scanners']];print(len(s),'secret issue(s)');assert s"
+          # Reports, the audit log and the memory database must not contain it.
+          # (Raw scanner output in par/scans/ may quote the source line, as the
+          # source itself does.)
+          ! grep -rq "q8Vf3LmZ2xT9wKp4Rb7NcY6hJd1GsE5u" par/report.json par/report.md par/findings.csv par/findings/ ~/.local/state/jarvis/
+          ! grep -q "q8Vf3LmZ2xT9wKp4Rb7NcY6hJd1GsE5u" par/scans/gitleaks.json
+          echo "secret value appears in no report, log, memory or gitleaks output"
+
+      - name: Changed files against the pull request base (--changed-since auto)
+        run: |
+          jarvis audit bench/fixtures/python --changed-since auto --fail-on none -o changed | tee changed.txt
+          grep -q -- "--changed-since auto: origin/" changed.txt
+
       - name: AI review without Claude (skipped cleanly; manual packs written)
         run: |
           # No Claude Code on this runner by design: --review must be skipped

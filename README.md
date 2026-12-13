@@ -101,6 +101,30 @@ and vendored code are skipped. On Flask, this cut 1,111 raw findings to 11.
 Semgrep uses the community rules baked into the image at build time, so it
 never downloads rules or sends metrics during a scan.
 
+**Secrets**, in every language: gitleaks, offline, with its pinned default
+rules. It runs with `--redact`, and Jarvis drops the secret value before
+storing anything, so no report, log or cache holds it. Jarvis uses its own
+gitleaks config, so a scanned repository's `.gitleaks.toml` can't switch
+rules off. A repository's `.gitleaksignore` or `.semgrepignore` is honored
+(they are the authors' recorded decisions), and the report says so.
+
+Scanners run two at a time by default (`[sandbox] parallel`), each within
+the memory and CPU limits; results are the same either way.
+
+Images built before secret scanning was added still work: gitleaks is
+listed as skipped with a hint to run `jarvis setup`.
+
+### In CI
+
+```bash
+jarvis audit . --changed-since auto --fail-on high --sarif jarvis.sarif
+```
+
+`auto` uses the pull request's base branch from GitHub Actions, GitLab,
+Bitbucket or Azure Pipelines, else `origin/main` or `origin/master`, else the
+whole tree. Check out with full history (`fetch-depth: 0`). Exit codes: 0
+passed, 4 blocking findings, 2 error (including a stopped run), 130 Ctrl-C.
+
 ## Install
 
 Requires Python 3.11+, Git, and Docker or Podman.

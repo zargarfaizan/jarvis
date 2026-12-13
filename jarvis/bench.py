@@ -309,13 +309,15 @@ def resources(summary: dict, scans_dir: Path | None) -> dict:
         name = s.get("name")
         row = {"status": s.get("status"),
                "wall_seconds": s.get("duration_s"),
-               "peak_memory_bytes": None, "cpu_seconds": None}
+               "peak_memory_bytes": None, "peak_anon_memory_bytes": None,
+               "cpu_seconds": None}
         if scans_dir:
             m = scans_dir / f"{name}.metrics.json"
             if m.is_file():
                 try:
                     data = json.loads(m.read_text(encoding="utf-8"))
                     row["peak_memory_bytes"] = data.get("peak_memory_bytes")
+                    row["peak_anon_memory_bytes"] = data.get("peak_anon_memory_bytes")
                     row["cpu_seconds"] = data.get("cpu_seconds")
                 except (OSError, json.JSONDecodeError):
                     pass
@@ -327,6 +329,9 @@ def resources(summary: dict, scans_dir: Path | None) -> dict:
         if known else None,
         "peak_memory_bytes": max((r["peak_memory_bytes"] for r in per.values()
                                   if r["peak_memory_bytes"]), default=None),
+        # Process memory only (sampled; images built before M6 don't record it).
+        "peak_anon_memory_bytes": max((r["peak_anon_memory_bytes"] for r in per.values()
+                                       if r["peak_anon_memory_bytes"]), default=None),
         "complete": all(r["peak_memory_bytes"] is not None
                         and r["wall_seconds"] is not None for r in per.values())
         if per else False,
@@ -410,6 +415,8 @@ def combine(per_app: dict[str, dict]) -> dict:
             if r["resources"]["total_scanner_seconds"] is not None]
     mem = [r["resources"]["peak_memory_bytes"] for r in per_app.values()
            if r["resources"]["peak_memory_bytes"]]
+    anon = [r["resources"].get("peak_anon_memory_bytes") for r in per_app.values()
+            if r["resources"].get("peak_anon_memory_bytes")]
     return {
         **total.metrics(),
         "cases": sum(r["cases"] for r in per_app.values()),
@@ -419,6 +426,7 @@ def combine(per_app: dict[str, dict]) -> dict:
         "unlabeled_findings": sum(r["unlabeled_findings"] for r in per_app.values()),
         "total_scanner_seconds": round(sum(secs), 2) if secs else None,
         "peak_memory_bytes": max(mem) if mem else None,
+        "peak_anon_memory_bytes": max(anon) if anon else None,
         "by_language": {k: v.metrics() for k, v in sorted(by_language.items())},
         "by_category": {k: v.metrics() for k, v in sorted(by_category.items())},
     }
@@ -468,7 +476,8 @@ def run_corpus(corpus: Path, out_dir: Path, scan_one, log=print,
 HISTORY_KEYS = ("wall_seconds", "tp", "fp", "fn", "tn", "precision", "recall", "f1",
                 "false_positive_rate", "false_negative_rate", "findings",
                 "finding_precision", "duplicate_rate",
-                "unlabeled_findings", "total_scanner_seconds", "peak_memory_bytes")
+                "unlabeled_findings", "total_scanner_seconds", "peak_memory_bytes",
+                "peak_anon_memory_bytes")
 
 
 def history_entry(result: dict, name: str, commit: str | None,
@@ -649,7 +658,8 @@ def to_markdown(result: dict) -> str:
               f"| Items outside every labeled case | {o.get('unlabeled_findings')} |",
               "", "## Cost", "",
               f"Scanner time {_secs(o.get('total_scanner_seconds'))}, peak scanner "
-              f"memory {_mb(o.get('peak_memory_bytes'))}."]
+              f"memory {_mb(o.get('peak_memory_bytes'))} including page cache, "
+              f"{_mb(o.get('peak_anon_memory_bytes'))} process memory (sampled)."]
     for title, key in (("By language", "by_language"), ("By category", "by_category")):
         table = o.get(key) or result.get(key) or {}
         if table:
@@ -675,12 +685,13 @@ def to_markdown(result: dict) -> str:
             lines.append(f"| dependencies | {dep['tp']} | {dep['fp']} | "
                          f"{dep['fn']} | {dep['tn']} |")
         res = r.get("resources", {}).get("scanners", {})
-        lines += ["", "| Scanner | Status | Detail | Time | Peak memory | CPU |",
-                  "|:--|:--|:--|--:|--:|--:|"]
+        lines += ["", "| Scanner | Status | Detail | Time | Peak memory | Process memory | CPU |",
+                  "|:--|:--|:--|--:|--:|--:|--:|"]
         for c in r.get("scanners", []):
             v = res.get(c["name"], {})
             lines.append(f"| {c['name']} | {c['status']} | {c['detail'] or ''} | "
                          f"{_secs(v.get('wall_seconds'))} | {_mb(v.get('peak_memory_bytes'))} | "
+                         f"{_mb(v.get('peak_anon_memory_bytes'))} | "
                          f"{_secs(v.get('cpu_seconds'))} |")
     lines += ["", "## Environment", ""]
     lines += [f"- {x}" for x in env_mod.describe(result.get("environment"))]

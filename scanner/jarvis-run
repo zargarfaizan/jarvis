@@ -1,13 +1,29 @@
 #!/bin/sh
 # Usage: jarvis-run NAME COMMAND [ARGS...]
-# Runs COMMAND, then writes /out/NAME.metrics.json (or $JARVIS_METRICS_DIR) with the container's peak
-# memory and CPU time from cgroup v2. Exits with COMMAND's exit code. If the
-# counters aren't available (cgroup v1), the values are null.
+# Runs COMMAND, then writes /out/NAME.metrics.json (or $JARVIS_METRICS_DIR)
+# with the container's peak memory and CPU time from cgroup v2. Exits with
+# COMMAND's exit code. If the counters aren't available (cgroup v1), the
+# values are null.
+#
+# memory.peak counts page cache too (files read or written, such as the
+# vulnerability database download), so the wrapper also samples anonymous
+# memory (the processes' own memory) twice a second and records its peak.
 name="$1"
 shift
+peakfile=$(mktemp /tmp/jarvis-anon.XXXXXX 2>/dev/null || echo /tmp/jarvis-anon-peak)
+(
+  max=0
+  while :; do
+    a=$(awk '$1 == "anon" { print $2 }' /sys/fs/cgroup/memory.stat 2>/dev/null)
+    if [ -n "$a" ] && [ "$a" -gt "$max" ]; then max=$a; echo "$max" > "$peakfile"; fi
+    sleep 0.5
+  done
+) >/dev/null 2>&1 &
+sampler=$!
 "$@"
 rc=$?
-python3 - "$name" "${JARVIS_METRICS_DIR:-/out}" <<'PY' || true
+kill "$sampler" 2>/dev/null
+python3 - "$name" "${JARVIS_METRICS_DIR:-/out}" "$peakfile" <<'PY' || true
 import json, sys
 def read(path):
     try:
@@ -15,6 +31,8 @@ def read(path):
             return fh.read()
     except OSError:
         return None
+def number(text):
+    return int(text) if text and text.strip().isdigit() else None
 peak = read("/sys/fs/cgroup/memory.peak")
 cpu = None
 stat = read("/sys/fs/cgroup/cpu.stat")
@@ -24,7 +42,9 @@ if stat:
         if key == "usage_usec":
             cpu = round(int(value) / 1e6, 3)
 with open(f"{sys.argv[2]}/{sys.argv[1]}.metrics.json", "w") as fh:
-    json.dump({"peak_memory_bytes": int(peak) if peak and peak.strip().isdigit() else None,
+    json.dump({"peak_memory_bytes": number(peak),
+               "peak_anon_memory_bytes": number(read(sys.argv[3])),
                "cpu_seconds": cpu}, fh)
 PY
+rm -f "$peakfile"
 exit "$rc"
