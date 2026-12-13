@@ -1,0 +1,72 @@
+name: containers
+
+# Builds the real scanner image and runs Jarvis end to end in Docker:
+# health check, the labeled benchmark (both layers), and a dependency audit
+# of Jarvis's own Python dependencies. Results are published as an
+# artifact and in the job summary. Nothing here uses AI or any paid service.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: containers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scanner-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Jarvis
+        run: pip install -e .
+
+      - name: Build the scanner image (jarvis setup)
+        run: jarvis setup
+
+      - name: Health check (jarvis doctor)
+        run: jarvis doctor
+
+      - name: Benchmark with real containers
+        run: |
+          jarvis bench run --name "ci-${{ github.run_number }}" \
+            --history-dir bench/history -o bench/out | tee bench-output.txt
+          cat "bench/out/ci-${{ github.run_number }}/results.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Dependency audit of Jarvis itself
+        run: |
+          mkdir -p self-deps
+          pip freeze --exclude-editable > self-deps/requirements.txt
+          jarvis audit self-deps --fail-on high -o self-deps-out
+          echo "## Jarvis dependency audit" >> "$GITHUB_STEP_SUMMARY"
+          cat self-deps-out/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Static scan of Jarvis's own code (report only)
+        if: always()
+        run: jarvis audit jarvis --fail-on none -o self-code-out
+
+      - name: Keep results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-bench-${{ github.run_number }}
+          path: |
+            bench/out/
+            bench/history/
+            bench-output.txt
+            self-deps-out/
+            self-code-out/
+          if-no-files-found: warn
