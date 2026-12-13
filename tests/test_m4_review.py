@@ -165,7 +165,8 @@ def test_review_sets_suspected_outcomes_and_hides_nothing(env, tmp_path, use_scr
     audit.write_report(md, report, report.findings, "high", None)
     text = md.read_text()
     assert "Independent AI review (unverified)" in text
-    assert "Suspected false positive" in text and "a person decides" in text
+    assert "AI-labeled: suspected false positives (unverified)" in text
+    assert "only a person can dismiss them" in text
 
 
 def test_unverifiable_citations_mean_needs_review(env, tmp_path, use_scripted):
