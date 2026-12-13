@@ -694,10 +694,11 @@ duplicate rate 48.3% → 16.2%; items reported 63 → 40.
 | Clone reuse when the remote hasn't moved | yes | yes with fakes | not exercised (CI uses local fixtures) |
 | Verdicts by fingerprint; `triage`; never hidden | yes | yes | — |
 | Possibly fixed (A2), human confirms | yes | yes | — |
-| Checkpoints, `resume`, states | yes | yes with fakes | interrupt a real scan with SIGINT, check no containers left, resume |
+| Checkpoints, `resume`, states | yes | yes with fakes | interrupt a real scan with SIGINT after the first checkpoint, check no containers left, resume reuses the finished scanner (the first CI attempt used a fixed delay that landed before the checkpoint; replaced) |
 | Modes (D10) and quick rule set in the image | yes | yes | quick-mode benchmark |
 | Live progress (A10 time expectations) | yes | yes | output visible in CI logs |
 | Per-assessment metrics, `history` | yes | yes | — |
+| Unchanged rescan is a cache hit with no containers | yes | yes | yes, counted from the audit log |
 | External benchmark (BenchmarkPython) with dev/holdout split | yes | converter and split tested; not run here | dev set on every PR, holdout on milestone merges |
 | Cold vs cached measured separately | yes | yes | both runs in CI |
 
@@ -706,6 +707,7 @@ duplicate rate 48.3% → 16.2%; items reported 63 → 40.
 | Date | Milestone | Notes |
 |:--|:--|:--|
 | 2026-12-12 | M0 | Repository review and plan. |
+| 2026-12-13 | M3 results (CI, GitHub runner, 4 CPUs) | Fixtures cold: precision 81.6%, recall 86.1% (unchanged from M1), 46.7 s wall. Cached rerun: 0.51 s, identical detection. Quick mode: precision 90.0%, recall 50.0%, 31.4 s, as designed (quick trades recall for speed; standard is the default). OWASP BenchmarkPython dev set (988 cases, 366 vulnerable): precision 54.9%, recall 57.1%, false-positive rate 27.7%, 48.6 s. Peak scanner memory rose from 340 MB (M1) to 3.2 GB on the fixtures; it is the osv-scanner container while downloading the vulnerability database, and cgroup `memory.peak` counts page cache, so this is probably not resident memory; to be measured separately in M6 (unverified). Holdout not run yet (runs on milestone merges to main). |
 | 2026-12-13 | M3 | Memory, cache reuse, verdict carry-over, possibly-fixed, checkpoints and resume, modes with a quick rule set, live progress, per-assessment metrics; OWASP BenchmarkPython with a fixed dev/holdout split; cold, cached and quick benchmarks in CI. Four CWE families added for BenchmarkPython categories. |
 | 2026-12-13 | M2 | Authorization, audit log, safe git, lockfile-only dependency audit with offline database, emergency stop, init. The hostile-repo test found that `git apply --check` inside a repo runs its filters (D15), fixed. |
 | 2026-12-13 | CI | Container workflow: real image build, live benchmark (precision 81.6%, recall 86.1%, 61 cases, all scanners ok), self dependency audit. First live run found a wrong label (Flask 3.0.3 is affected by CVE-2026-27205); corrected. |
