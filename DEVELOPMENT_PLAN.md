@@ -35,6 +35,15 @@ Agreed with the owner on 2026-12-12:
 | R9 | Non-destructive, authorized environments only | M2, M7 | Read-only mounts and no-network flags asserted in tests; dynamic tests refuse any target outside the lab network |
 | R10 | Simple architecture | All | New modules only with a named responsibility; each PR states lines added and any new dependency |
 | R11 | Multiple independent users, own logins | M4 | No credential file is ever read; config and data live in the user's own folders; repo CI fails on committed secrets |
+| R12 | Every finding has evidence, source references, severity, confidence, impact and remediation | M1 (model), M5 (report) | Schema makes all six required; report test fails on any finding missing one |
+| R13 | Independent review stage that challenges each finding and weighs existing controls | M4 | Challenger runs separately from the first review; disagreement always ends in *needs review*, never in dismissal |
+| R14 | Distinct outcomes: confirmed, suspected, false positive, needs review | M1 (statuses), M4, M5 | Each outcome has its own report section; only a human can set *confirmed* or *confirmed false positive* |
+| R15 | Precision **and** recall; fewer false positives must not cost real findings | M1 onward | Any change that lowers recall on the corpus fails its PR's acceptance check |
+| R16 | Simple install and configuration | M1 (`doctor`), M2 (`init`) | Fresh clone to first scan in 3 commands, documented and tested in CI |
+| R17 | Health check, live progress, clear errors | M1 (`doctor`), M3 (progress) | Every known failure has a tested message saying what went wrong and how to fix it |
+| R18 | Quick, standard and comprehensive modes within authorized scope | M3, M6 | Each mode's scanners and AI use are fixed in code and tested; a mode never adds a method the engagement doesn't allow |
+| R19 | Developer-friendly reports with actionable fixes and regression-test advice | M5 | Every finding in `report.md` has a fix step and a regression-test suggestion |
+| R20 | Track duration, resource use and Claude usage | M1 (bench), M3 (every assessment), M4 (Claude) | Stored per assessment and shown in the report and `jarvis history` |
 
 ## 3. What exists today (v0.1 + `audit` + fix suggestions)
 
@@ -187,7 +196,33 @@ target -> authz (fail closed, logged) -> clone/reuse (safegit) -> context profil
   Anything that sends traffic to a running application needs an explicit,
   unexpired engagement and may only target a local lab Jarvis starts in an
   isolated network. All methods are non-destructive.
-- **D9 Measure before claiming.** A baseline of the current version is
+- **D9 Two-stage review, conservative by design.** When AI review is on,
+  each finding gets two separate calls. The *analyst* assesses it. The
+  *challenger* gets the same evidence bundle and the analyst's claim (but
+  not its confidence) and is told to look for the strongest reason the claim
+  is wrong, especially existing controls such as validation, auth checks,
+  parameterization or framework escaping. The outcome is set by a fixed rule
+  in code, not by either model:
+
+  | Analyst | Challenger | Outcome |
+  |:--|:--|:--|
+  | vulnerable | agrees | suspected vulnerability |
+  | not vulnerable | agrees | suspected false positive |
+  | anything | disagrees, or either says "missing information" | needs review |
+
+  *Confirmed vulnerability* and *confirmed false positive* are set only by
+  a person (`jarvis triage`). Without AI, every finding is *needs review*
+  with its scanner confidence shown. Recall is measured on the outcome: a
+  real vulnerability labeled *suspected false positive* counts as a miss.
+- **D10 Assessment modes.** One setting picks how deep to go, always within
+  the methods the target is authorized for:
+
+  | Mode | Scanners | AI review |
+  |:--|:--|:--|
+  | quick | Semgrep (high and medium confidence rules), OSV, secrets | none |
+  | standard (default) | all static scanners | analyst + challenger on high and medium severity, if Claude is available |
+  | comprehensive | standard + CodeQL and variant hunting (M6) | every finding, within budget |
+- **D11 Measure before claiming.** A baseline of the current version is
   recorded before anything changes ranking, filtering or labeling.
 
 ## 6. Milestones
@@ -210,8 +245,12 @@ Tasks
       without Docker.
 - [ ] Owner records the baseline of the current version (section 10).
 - [ ] `findings.py`: pydantic `Finding` with id, fingerprint, repo, commit,
-      scanner name and version, path, line range, CWE, category, scanner
-      severity, scanner confidence, evidence, review status, human status.
+      scanner name and version, path, line range, CWE, category, severity,
+      confidence, evidence (code excerpt and scanner message), source
+      references (rule URL, CWE link, advisory), potential impact,
+      remediation, outcome (R14) and human status. Impact and remediation
+      start from deterministic sources (CWE reference data, rule metadata,
+      the existing fix suggestions) and are labeled as such.
 - [ ] Normalization keeps Semgrep `confidence`/`cwe`/`owasp` and Bandit
       `issue_confidence`/`issue_cwe`. Ranking by severity and confidence;
       visibility unchanged (D2).
@@ -220,6 +259,14 @@ Tasks
 - [ ] Cross-scanner dedup into one finding listing every scanner that saw it.
 - [ ] Scanner version capture at `jarvis setup`, stored with results.
 - [ ] `redact.py`, applied to every report and AI request.
+- [ ] `jarvis doctor`: checks Python, Git, container runtime, scanner image
+      and versions, workdir permissions, GitHub token, and (read-only)
+      Claude Code presence and auth method. One line per check with a fix
+      hint; exit code 0 only if required checks pass. Missing Claude is a
+      warning, not a failure.
+- [ ] Clear errors: one exception type per failure kind, each printed as
+      "what happened" plus "how to fix it", no Python traceback unless
+      `--debug`.
 
 Tests
 - Golden-file scoring tests (exact TP/FP/FN counts on the corpus).
@@ -231,6 +278,9 @@ Tests
 - Redaction: AWS, GitHub, Slack, private-key and high-entropy samples are
   masked in reports; a non-secret look-alike is not.
 - No-Claude test: whole suite passes with `claude` absent from PATH.
+- `doctor`: each check passes and fails as expected with faked tools.
+- Schema: a finding missing any R12 field is rejected.
+- Regression: all 54 pre-existing tests pass unchanged.
 
 Acceptance criteria
 - `jarvis bench` produces all metrics on the corpus and is reproducible
@@ -241,6 +291,8 @@ Acceptance criteria
 - Number of findings reported equals number before dedup minus merged
   duplicates (nothing hidden).
 - Redaction: 0 test secrets appear in any generated report.
+- 100% of findings on the corpus have every R12 field.
+- `jarvis doctor` reports every missing prerequisite with a fix hint.
 
 ### M2 Authorization and hardening
 
@@ -260,6 +312,10 @@ Tasks
       ignores repo-local config that can run commands.
 - [ ] OSV database downloaded in a container **without** the source
       mounted; the dependency scan itself runs with `--network none`.
+- [ ] `jarvis init`: writes a commented config and an empty
+      `engagements.toml` to the user's config folder, then runs `doctor`.
+      Fresh clone to first scan: `pip install -e .`, `jarvis init`,
+      `jarvis setup`.
 - [ ] Emergency stop: Ctrl-C or a `STOP` file stops Jarvis's containers by
       label and marks the assessment interrupted.
 
@@ -273,6 +329,7 @@ Tests
 - Every static scanner command contains `--network none` and a read-only
   source mount; the OSV download command has no source mount.
 - Audit log contains an allow entry before every container start.
+- `init` on a clean home folder produces a config that loads without edits.
 
 Acceptance criteria
 - 100% of refusal paths covered by tests (branch coverage of `authz.py`).
@@ -293,6 +350,12 @@ Tasks
 - [ ] Carry human verdicts forward by fingerprint; a confirmed false
       positive is reported in its own section, never as new.
 - [ ] `jarvis triage <id> --status ... --note ...` and `jarvis history`.
+- [ ] Modes (D10): `--mode quick|standard|comprehensive` on `scan` and
+      `audit`, intersected with the methods the target is authorized for.
+- [ ] Live progress: current step, scanner, elapsed time and findings so
+      far, on one updating line in a terminal and plain lines otherwise.
+- [ ] Per-assessment metrics stored and shown in `jarvis history`: wall
+      time, per-scanner time, peak memory and CPU time, findings by outcome.
 - [ ] Assessment states: complete, incomplete (a scanner failed),
       interrupted, paused (AI limit). Checkpoint after each scanner and each
       AI review; `jarvis resume <assessment>`.
@@ -302,6 +365,8 @@ Tests
 - Verdict carry-over across commits by fingerprint.
 - Isolation: findings and verdicts of repo A never appear for repo B.
 - Kill the process between scanners; `resume` runs only what's missing.
+- Each mode runs exactly its listed scanners; a mode can't add a method the
+  engagement doesn't allow.
 
 Acceptance criteria
 - Second scan of an unchanged repo: 0 scanner containers started, under 5
@@ -317,6 +382,8 @@ Tasks
 - [ ] Per-finding context: enclosing function, imports, the route or
       handler that reaches it where found, and nearby validation or auth,
       within a character budget.
+- [ ] Two-stage review (D9): analyst call, then challenger call, combined
+      by the fixed rule. Both results stored as evidence.
 - [ ] Review schema: verdict label, confidence, facts each with file:line
       evidence, assumptions, missing information, controls considered,
       impact, remediation. Citations to lines not in the bundle are rejected.
@@ -324,6 +391,9 @@ Tasks
       (writes review packs for an interactive Claude Code session, then
       `jarvis review import`); `claude_code` (D4, D5, D7);
       `anthropic_api` (optional extra, off by default, absorbs `--ai-fix`).
+- [ ] Claude usage per assessment: calls, input and output tokens and
+      duration from each run's JSON result. On the subscription path no
+      cost is shown (it isn't billed per call).
 - [ ] Cache by fingerprint, context hash, prompt version and model. Batch
       several findings per call. Budgets: max findings and characters per
       run.
@@ -347,6 +417,8 @@ Tests (all with a fake `claude` executable; no real Claude in CI)
   lines outside the bundle is rejected.
 - No credential access: test fails if the provider opens any path under the
   Claude config directory.
+- Two-stage rule: every row of the D9 table, with scripted replies; the
+  challenger's prompt never contains the analyst's confidence.
 
 Acceptance criteria
 - 0 prompts sent under a non-subscription auth method in tests.
@@ -357,6 +429,9 @@ Acceptance criteria
   `bench` on a recorded set of real reviews; the change is stated with the
   sample size, whatever the result.
 - Identical rerun makes 0 new AI calls (cache).
+- **Recall on the outcome is not lower than the no-AI baseline**: 0 labeled
+  real vulnerabilities in the corpus end up as *suspected false positive*.
+  If any do, the PR fails its acceptance check.
 
 ### M5 Reporting
 
@@ -368,6 +443,10 @@ Tasks
       scanner observations, AI-labeled findings (clearly marked as AI),
       false positives, evidence, remediation, limitations, timings, AI usage
       (calls and auth method; no costs on the subscription path).
+- [ ] Developer view: for each finding, what's wrong, why it matters
+      (impact), where (file and line with a link), how to fix it (concrete
+      steps or a patch), and a regression test to add (what input to send
+      and what the safe result is), plus the source references.
 - [ ] Small versioned reference data: CWE id to name, CWE to OWASP Top 10,
       with source URLs. OSV data stays live.
 
@@ -375,6 +454,7 @@ Tests
 - Every finding in `report.json` appears in the Markdown and SARIF.
 - Every finding has evidence and a stated basis (scanner, AI, human).
 - Schema validation of `report.json`; golden-file Markdown render.
+- Every finding has a fix step and a regression-test suggestion.
 
 Acceptance criteria
 - 100% of findings carry evidence and basis.
@@ -473,4 +553,5 @@ Commands for each milestone are added here as they land.
 | Date | Milestone | Notes |
 |:--|:--|:--|
 | 2026-12-12 | M0 | Repository review and plan. |
+| 2026-12-12 | M0 | Added R12 to R20: two-stage review, outcome labels, modes, doctor and init, developer reports, usage tracking. |
 | 2026-12-12 | M0 | Added R1 to R11, subscription-only auth checks, usage-limit pause and resume, multi-user rules, hostile-repo tests, and acceptance criteria per milestone. |
