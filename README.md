@@ -27,6 +27,24 @@ The result, including the reporting channel (GitHub private vulnerability
 reporting when enabled, otherwise the policy), is saved to `scope.json`
 before any code is cloned.
 
+**Authorization is one decision point, checked before every action.**
+`jarvis/authz.py` decides, for each target and method (`static`,
+`dependency`, `dynamic`), and the container layer refuses to start
+anything without an allow decision. Every decision, every container
+command and every change to your engagements (old and new values) goes to
+an append-only audit log in your own folder. Nothing is decided by AI.
+
+| Target | static, dependency | dynamic |
+|:--|:--|:--|
+| Public GitHub repo (`scan`) | if it passes the scope check above, or an unexpired engagement allows it | never: no testing of live systems |
+| Local folder (`audit`) | yes: reading code already on your disk | no |
+| Built-in lab | no | yes: an intentionally vulnerable app on an isolated network |
+| Your app image | no | only with an unexpired engagement |
+
+Engagements are written in `~/.config/jarvis/engagements.toml` (created by
+`jarvis init`, listed by `jarvis engagements`). Expired or unknown means
+refused.
+
 **Scanners never run on your machine.** Every scanner runs in a Docker or
 Podman container with:
 
@@ -42,11 +60,25 @@ Podman container with:
 If no container runtime is available, Jarvis stops. There is no "run on
 the host" fallback.
 
-The one exception to "no network" is the dependency audit (osv-scanner),
-which looks up lockfile versions in the OSV database. It still gets the
-read-only source and every other restriction, and it never installs
-packages or runs project code. (Separately, the opt-in `--ai-fix` sends
-short code excerpts to Claude; see [Fix suggestions](#fix-suggestions).)
+The dependency audit (osv-scanner) is the only scanner that ever has
+network, and it **never sees your source**: Jarvis copies just the
+lockfiles into a separate folder for it. It downloads OSV's vulnerability
+database rather than querying the API, so your package list isn't sent
+anywhere, and reuses the database with no network at all for 24 hours.
+It never installs packages or runs project code. (Separately, the opt-in
+`--ai-fix` sends short code excerpts to Claude; see
+[Fix suggestions](#fix-suggestions).)
+
+**Git can't run programs from a scanned repo.** A repository's own git
+config and `.gitattributes` can make ordinary git commands run code
+(fsmonitor, filters, external diff, hooks). Jarvis turns all of that off,
+compares commits rather than working files, and checks patches on copies
+in an empty folder. A test runs every git operation against a
+booby-trapped repo and fails if anything executes.
+
+**Emergency stop.** Ctrl-C, or a file named `STOP` in the work folder,
+kills this run's containers (by label) and saves partial results, marked
+interrupted.
 
 **Cloning is hardened too:** shallow, single branch, no submodules, Git
 hooks and LFS downloads turned off.
@@ -76,6 +108,7 @@ Requires Python 3.11+, Git, and Docker or Podman.
 ```bash
 git clone <this repo> && cd jarvis
 pip install -e .
+jarvis init             # your config folder, engagements file, health check
 jarvis setup            # builds the jarvis-scanner image (one time)
 ```
 

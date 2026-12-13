@@ -51,6 +51,21 @@ jobs:
           git status --porcelain --untracked-files=all bench/history | awk '{print $2}' | \
           while read -r f; do echo "=== $f"; cat "$f"; echo; echo "=== end"; done
 
+      - name: Second scan reuses the cached database offline; check isolation
+        run: |
+          jarvis audit bench/fixtures/python --fail-on none -o second-scan
+          python scripts/ci_check_isolation.py ~/.local/state/jarvis/audit-log.jsonl
+          cp ~/.local/state/jarvis/audit-log.jsonl audit-log.jsonl
+
+      - name: Refuses unauthorized dynamic testing
+        run: |
+          python - <<'PY'
+          from jarvis import authz
+          d = authz.authorize("image:someone/else:latest", "dynamic")
+          assert not d.allowed, d
+          print("refused as expected:", "; ".join(d.reasons))
+          PY
+
       - name: Dependency audit of Jarvis itself
         run: |
           mkdir -p self-deps
@@ -74,4 +89,6 @@ jobs:
             bench-output.txt
             self-deps-out/
             self-code-out/
+            second-scan/
+            audit-log.jsonl
           if-no-files-found: warn

@@ -69,7 +69,9 @@ def detect_runtime(preference: str = "auto") -> str:
 
 def build_command(runtime: str, settings: SandboxSettings, src: Path,
                   out: Path, argv: list[str], online: bool = False,
-                  metrics_name: str | None = None) -> list[str]:
+                  metrics_name: str | None = None, run_id: str | None = None,
+                  mounts: list[tuple[Path, str, str]] | None = None,
+                  env: dict[str, str] | None = None) -> list[str]:
     """The full `docker run` / `podman run` command for one scanner."""
     cmd = [
         runtime, "run", "--rm",
@@ -87,7 +89,17 @@ def build_command(runtime: str, settings: SandboxSettings, src: Path,
         "--workdir", "/src",
         "-v", f"{src.resolve()}:/src:ro",
         "-v", f"{out.resolve()}:/out:rw",
+        "--label", "jarvis=1",
     ]
+    if run_id:
+        # Lets an emergency stop find and kill exactly this run's containers.
+        cmd += ["--label", f"jarvis.run={run_id}"]
+    for host, container, mode in mounts or []:
+        if mode not in ("ro", "rw"):
+            raise ValueError("mount mode must be ro or rw")
+        cmd += ["-v", f"{Path(host).resolve()}:{container}:{mode}"]
+    for key, value in (env or {}).items():
+        cmd += ["--env", f"{key}={value}"]
     if hasattr(os, "getuid"):
         cmd += ["--user", f"{os.getuid()}:{os.getgid()}"]
     if runtime == "podman":
@@ -101,14 +113,39 @@ def build_command(runtime: str, settings: SandboxSettings, src: Path,
 
 def run(runtime: str, settings: SandboxSettings, src: Path, out: Path,
         argv: list[str], online: bool = False,
-        metrics_name: str | None = None) -> RunResult:
-    cmd = build_command(runtime, settings, src, out, argv, online, metrics_name)
+        metrics_name: str | None = None, *, decision=None, log=None,
+        run_id: str | None = None, mounts=None, env=None) -> RunResult:
+    """Start one scanner container. Refuses unless `decision` is an allow
+    decision for the right method (dependency for online scanners, static
+    otherwise), and records the full command in the audit log first."""
+    needed = "dependency" if online else "static"
+    if decision is None or not decision.allowed or decision.method != needed:
+        from jarvis.authz import AuthzError
+        raise AuthzError(f"refusing to start a container without an allow "
+                         f"decision for {needed}",
+                         "this is a bug in the caller; please report it")
+    cmd = build_command(runtime, settings, src, out, argv, online, metrics_name,
+                        run_id, mounts, env)
+    if log is not None:
+        log.write("container", target=decision.target, method=needed,
+                  run_id=run_id, network="bridge" if online else "none",
+                  command=cmd)
     try:
         p = subprocess.run(cmd, capture_output=True, text=True,
                            timeout=settings.timeout_seconds)
         return RunResult(p.returncode, p.stdout, p.stderr)
     except subprocess.TimeoutExpired as e:
         return RunResult(-1, e.stdout or "", e.stderr or "", timed_out=True)
+
+
+def kill_run(runtime: str, run_id: str) -> list[str]:
+    """Stop every container started for `run_id` (emergency stop)."""
+    p = subprocess.run([runtime, "ps", "-q", "--filter", f"label=jarvis.run={run_id}"],
+                       capture_output=True, text=True)
+    ids = p.stdout.split()
+    if ids:
+        subprocess.run([runtime, "kill", *ids], capture_output=True)
+    return ids
 
 
 def image_info(runtime: str, settings: SandboxSettings) -> ImageInfo:

@@ -8,8 +8,9 @@ import os
 import sys
 from pathlib import Path
 
-from jarvis import (__version__, ai, audit, bench, config, discover, doctor,
-                    fixes, pipeline, sandbox, scope, workspace)
+from jarvis import (__version__, ai, audit, auditlog, authz, bench, config, discover,
+                    doctor, fixes, paths, pipeline, sandbox, scope, setup_files,
+                    workspace)
 from jarvis.errors import JarvisError
 from jarvis.github import GitHub, parse_repo
 
@@ -251,6 +252,41 @@ def cmd_bench_compare(args, settings) -> int:
     return 1 if cmp["recall_dropped"] else 0
 
 
+def cmd_init(args, settings) -> int:
+    """Create the user's config folder with commented starter files, then
+    run the health check. Existing files are never overwritten."""
+    cfg_dir = paths.config_dir()
+    example = PROJECT_ROOT / "jarvis.example.toml"
+    config_text = example.read_text(encoding="utf-8") if example.exists() \
+        else setup_files.CONFIG_FALLBACK
+    for path, text in ((cfg_dir / "jarvis.toml", config_text),
+                       (settings.engagements_path(), setup_files.ENGAGEMENTS_TEMPLATE)):
+        made = setup_files.write_if_missing(path, text)
+        print(f"{'created' if made else 'kept existing'} {path}")
+    print(f"audit log: {settings.audit_log_path()}")
+    print()
+    return cmd_doctor(args, settings)
+
+
+def cmd_engagements(args, settings) -> int:
+    log = auditlog.AuditLog(settings.audit_log_path())
+    engagements = authz.load_engagements(settings.engagements_path(), log)
+    if not engagements:
+        print(f"no engagements in {settings.engagements_path()}")
+        print("(none are needed for `jarvis audit` on your own folder, or for "
+              "public repos with a security policy)")
+        return 0
+    import datetime as _dt
+    today = _dt.date.today()
+    print("| Id | Target | Methods | Expires | Status |")
+    print("|:--|:--|:--|:--|:--|")
+    for e in engagements:
+        status = "active" if e.expires >= today else "EXPIRED"
+        print(f"| {e.id} | {e.target} | {', '.join(e.methods)} | "
+              f"{e.expires.isoformat()} | {status} |")
+    return 0
+
+
 def cmd_doctor(args, settings) -> int:
     checks = doctor.run(settings)
     print(doctor.render(checks))
@@ -364,6 +400,14 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("before")
     b.add_argument("after")
     b.set_defaults(func=cmd_bench_compare)
+
+    s = sub.add_parser("init", help="create your config folder (config, "
+                                    "engagements) and run the health check")
+    s.set_defaults(func=cmd_init)
+
+    s = sub.add_parser("engagements", help="list your authorizations and whether "
+                                           "they are still valid")
+    s.set_defaults(func=cmd_engagements)
 
     s = sub.add_parser("doctor", help="check that everything Jarvis needs is "
                                       "installed and working")

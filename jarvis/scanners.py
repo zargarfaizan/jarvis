@@ -230,6 +230,16 @@ def _fixed_versions(vuln: dict, pkg: dict) -> list[str]:
     return sorted(set(out))
 
 
+def osv_argv(offline: bool) -> list[str]:
+    """Dependency audit against OSV's downloadable database (never the
+    query API, so package names aren't sent anywhere). With `offline`, the
+    cached database is used and the container has no network."""
+    argv = ["osv-scanner", "scan", "source", "-r", "--format", "json",
+            "--output", "/out/osv.json", "--offline-vulnerabilities"]
+    argv += ["--offline"] if offline else ["--download-offline-databases"]
+    return argv + ["/src"]
+
+
 def _semgrep_argv(langs: list[str]) -> list[str]:
     configs = sorted({SEMGREP_RULE_DIRS[lang] for lang in langs
                       if lang in SEMGREP_RULE_DIRS})
@@ -265,9 +275,7 @@ SCANNERS = [
             stdout_to_output=True),
     Scanner("osv-scanner",
             applies=lambda _, lockfiles: bool(lockfiles),
-            argv=lambda _: ["osv-scanner", "scan", "source", "-r",
-                            "--format", "json", "--output", "/out/osv.json",
-                            "/src"],
+            argv=lambda _: osv_argv(offline=False),
             output="osv.json", parse=parse_osv, online=True),
 ]
 

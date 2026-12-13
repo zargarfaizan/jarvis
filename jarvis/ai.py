@@ -23,13 +23,13 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import tempfile
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from jarvis import safegit
 from jarvis.config import AISettings
 from jarvis.errors import JarvisError
 from jarvis.redact import redact
@@ -183,9 +183,7 @@ def check_patch(root: Path, patch: str) -> bool:
                                      encoding="utf-8") as tmp:
         tmp.write(patch)
     try:
-        p = subprocess.run(["git", "apply", "--check", "--recount", tmp.name],
-                           cwd=root, capture_output=True, text=True)
-        return p.returncode == 0
+        return safegit.apply_check(root, Path(tmp.name))
     finally:
         os.unlink(tmp.name)
 
