@@ -34,10 +34,21 @@ class SandboxSettings:
 
 
 @dataclass
+class AISettings:
+    # Only used by `jarvis audit --ai-fix`, which is off unless you pass it.
+    model: str = "claude-sonnet-5-5"
+    api_url: str = "https://api.anthropic.com/v1/messages"
+    max_findings: int = 10      # excerpts sent per run, worst findings first
+    context_lines: int = 30     # lines shown above and below each finding
+    timeout_seconds: int = 120
+
+
+@dataclass
 class Settings:
     workdir: Path = Path("work")
     scope: ScopeSettings = field(default_factory=ScopeSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
+    ai: AISettings = field(default_factory=AISettings)
 
 
 def _apply(target, values: dict, section: str) -> None:
@@ -61,6 +72,7 @@ def load(path: Path | None = None) -> Settings:
         settings.workdir = Path(data.pop("workdir"))
     _apply(settings.scope, data.pop("scope", {}), "scope")
     _apply(settings.sandbox, data.pop("sandbox", {}), "sandbox")
+    _apply(settings.ai, data.pop("ai", {}), "ai")
     if data:
         raise ValueError(f"unknown settings: {', '.join(sorted(data))}")
 

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
-from jarvis import (__version__, audit, config, discover, pipeline, sandbox,
-                    scope, workspace)
+from jarvis import (__version__, ai, audit, config, discover, fixes, pipeline,
+                    sandbox, scope, workspace)
 from jarvis.github import GitHub, GitHubError, parse_repo
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -81,12 +82,31 @@ def cmd_scan(args, settings) -> int:
 
 def cmd_audit(args, settings) -> int:
     out_dir = Path(args.output)
-    report, findings = audit.audit(Path(args.path), settings, out_dir,
+    root = audit.resolve_root(Path(args.path))
+    if args.ai_fix and not os.environ.get(ai.API_KEY_ENV):
+        # Fail before a long scan, not after it.
+        raise ai.AIError(f"--ai-fix needs an API key in {ai.API_KEY_ENV}")
+    report, findings = audit.audit(root, settings, out_dir,
                                    changed_since=args.changed_since)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    sugg = fixes.suggest(root, findings)
+    if sugg.patches:
+        fixes.write_patch(out_dir / "autofix.patch", sugg.patches)
+    ai_fixes, ai_skipped = [], []
+    if args.ai_fix:
+        ai_fixes, ai_skipped = ai.suggest(root, findings, settings.ai,
+                                          limit=args.ai_max)
+        good = [a for a in ai_fixes if a.applies]
+        if good:
+            fixes.write_patch(out_dir / "ai-fix.patch",
+                              [fixes.Patch(a.finding.path, a.patch, [a.finding])
+                               for a in good])
+
     report_path = out_dir / "report.md"
     audit.write_report(report_path, report, findings, args.fail_on,
-                       args.changed_since)
+                       args.changed_since, suggestions=sugg,
+                       ai_fixes=ai_fixes, ai_skipped=ai_skipped)
     if args.sarif:
         audit.write_sarif(Path(args.sarif), findings)
 
@@ -97,6 +117,14 @@ def cmd_audit(args, settings) -> int:
     for f in blocked[:20]:
         where = f"{f.path}:{f.line}" if f.line else f.path
         print(f"  {f.severity:<10} {where}  {f.rule} ({f.tool})")
+        if f.fix:
+            print(f"             fix: {f.fix}")
+    extras = [name for name, ok in
+              [("autofix.patch", sugg.patches),
+               ("ai-fix.patch", any(a.applies for a in ai_fixes))] if ok]
+    if extras:
+        print(f"suggested patches (review before applying): "
+              f"{', '.join(str(out_dir / e) for e in extras)}")
     if failed:
         print(f"warning: these scanners did not finish: {', '.join(failed)}",
               file=sys.stderr)
@@ -160,6 +188,12 @@ def build_parser() -> argparse.ArgumentParser:
                         "(default: .jarvis)")
     s.add_argument("--strict", action="store_true",
                    help="exit 2 if any scanner fails or times out")
+    s.add_argument("--ai-fix", action="store_true",
+                   help="ask Claude for fix suggestions (needs ANTHROPIC_API_KEY; "
+                        "sends short code excerpts, never secrets)")
+    s.add_argument("--ai-max", type=int, metavar="N",
+                   help="most findings to send with --ai-fix "
+                        "(default: [ai] max_findings, 10)")
     s.set_defaults(func=cmd_audit)
 
     s = sub.add_parser("clean", help="delete a target's clone and scan output")
@@ -174,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
         settings = config.load(Path(args.config) if args.config else None)
         return args.func(args, settings)
     except (ValueError, GitHubError, sandbox.SandboxError, audit.AuditError,
-            RuntimeError) as e:
+            ai.AIError, RuntimeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:

@@ -59,6 +59,11 @@ class Finding:
     path: str
     line: int | None
     message: str
+    # Filled in by jarvis.fixes: a short, human-readable suggested fix.
+    fix: str = ""
+    # Tool-specific data the fix suggester needs (semgrep autofix text and
+    # offsets, osv package and fixed versions). Not shown to users directly.
+    extra: dict = field(default_factory=dict, compare=False)
 
 
 @dataclass
@@ -115,11 +120,24 @@ def parse_semgrep(path: Path) -> list[Finding]:
     out = []
     for r in data.get("results", []):
         extra = r.get("extra", {})
+        start, end = r.get("start") or {}, r.get("end") or {}
+        meta = {}
+        # Rules with an `fix:` key come with a ready replacement for the
+        # matched code, with metavariables already filled in.
+        if isinstance(extra.get("fix"), str):
+            meta = {"autofix": extra["fix"],
+                    "start_offset": start.get("offset"),
+                    "end_offset": end.get("offset"),
+                    "end_line": end.get("line")}
+        refs = ((extra.get("metadata") or {}).get("references") or [])
+        if refs:
+            meta["references"] = [str(u) for u in refs[:3]]
         out.append(Finding("semgrep", r.get("check_id", "?"),
                            str(extra.get("severity", "INFO")).upper(),
                            _strip(r.get("path", "")),
-                           (r.get("start") or {}).get("line"),
-                           (extra.get("message") or "").strip()))
+                           start.get("line"),
+                           (extra.get("message") or "").strip(),
+                           extra=meta))
     return out
 
 
@@ -128,7 +146,10 @@ def parse_bandit(path: Path) -> list[Finding]:
     return [Finding("bandit", f"{r.get('test_id')} {r.get('test_name', '')}".strip(),
                     str(r.get("issue_severity", "LOW")).upper(),
                     _strip(r.get("filename", "")), r.get("line_number"),
-                    r.get("issue_text", "")) for r in data.get("results", [])]
+                    r.get("issue_text", ""),
+                    extra={"test_id": r.get("test_id"),
+                           "more_info": r.get("more_info")})
+            for r in data.get("results", [])]
 
 
 SARIF_LEVELS = {"error": "HIGH", "warning": "MEDIUM", "note": "LOW"}
@@ -166,8 +187,30 @@ def parse_osv(path: Path) -> list[Finding]:
                 out.append(Finding(
                     "osv-scanner", label, "DEPENDENCY", source, None,
                     f"{info.get('ecosystem')} {info.get('name')} "
-                    f"{info.get('version')}: {v.get('summary', '').strip()}"))
+                    f"{info.get('version')}: {v.get('summary', '').strip()}",
+                    extra={"ecosystem": info.get("ecosystem"),
+                           "name": info.get("name"),
+                           "version": info.get("version"),
+                           "fixed": _fixed_versions(v, info)}))
     return out
+
+
+def _fixed_versions(vuln: dict, pkg: dict) -> list[str]:
+    """Every version listed as fixing `vuln` for this package, from the OSV
+    record's affected ranges. Choosing the right one is jarvis.fixes' job."""
+    out = []
+    for aff in vuln.get("affected", []):
+        p = aff.get("package") or {}
+        if p.get("name") != pkg.get("name"):
+            continue
+        if p.get("ecosystem") and pkg.get("ecosystem") and \
+                p["ecosystem"].split(":")[0] != pkg["ecosystem"].split(":")[0]:
+            continue
+        for rng in aff.get("ranges", []):
+            for ev in rng.get("events", []):
+                if ev.get("fixed"):
+                    out.append(str(ev["fixed"]))
+    return sorted(set(out))
 
 
 def _semgrep_argv(langs: list[str]) -> list[str]:

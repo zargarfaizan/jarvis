@@ -114,7 +114,8 @@ def audit(path: Path, settings: Settings, out_dir: Path,
 
 def write_report(path: Path, report: ScanReport,
                  findings: list[scanners.Finding], fail_on: str,
-                 changed_since: str | None, top: int = 50) -> None:
+                 changed_since: str | None, top: int = 50,
+                 suggestions=None, ai_fixes=None, ai_skipped=None) -> None:
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     blocked = blocking(findings, fail_on)
     verdict = ("FAIL" if blocked else "PASS") if fail_on != "none" else "REPORT ONLY"
@@ -140,6 +141,22 @@ def write_report(path: Path, report: ScanReport,
         status = s.status + (f" ({s.detail})" if s.detail else "")
         lines.append(f"| {s.name} | {status} | {s.findings} |")
 
+    if suggestions and suggestions.upgrades:
+        lines += ["", "## Dependency upgrades", "",
+                  "| Package | Lockfile | Now | Upgrade to | Issues fixed |",
+                  "|:--|:--|:--|:--|:--|"]
+        for u in suggestions.upgrades:
+            target = (f"{u.target}+" + (" (major)" if u.major_bump else "")
+                      if u.target else "no fix yet")
+            fixed = f"{u.fixed} of {u.total}"
+            lines.append(f"| {u.name} | `{u.lockfile}` | {u.current} | "
+                         f"{target} | {fixed} |")
+    if suggestions and suggestions.patches:
+        n = sum(len(p.findings) for p in suggestions.patches)
+        lines += ["", f"Semgrep autofixes for {n} finding(s) are in "
+                  "`autofix.patch`. Review it, then run `git apply autofix.patch`."]
+
+    ai_by_finding = {id(a.finding): a for a in (ai_fixes or [])}
     lines += ["", f"## Findings ({min(top, len(findings))} of {len(findings)})",
               ""]
     if not findings:
@@ -150,6 +167,14 @@ def write_report(path: Path, report: ScanReport,
         msg = " ".join(f.message.split())[:200]
         lines.append(f"- {mark}**{f.severity}** `{f.rule}` ({f.tool}) "
                      f"at `{where}`: {msg}")
+        if f.fix:
+            lines.append(f"  - Fix: {f.fix}")
+        a = ai_by_finding.get(id(f))
+        if a:
+            lines.append(_ai_line(a))
+    manual = [a for a in (ai_fixes or []) if a.patch and not a.applies]
+    if manual or ai_skipped:
+        lines += _ai_section(manual, ai_skipped or [])
     lines += [
         "",
         "Scanner output is a lead, not a confirmed vulnerability. To accept a "
@@ -158,6 +183,31 @@ def write_report(path: Path, report: ScanReport,
         "",
     ]
     path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _ai_line(a) -> str:
+    if a.error:
+        return f"  - AI fix: not available ({a.error})"
+    status = ("patch in `ai-fix.patch`" if a.applies else
+              "patch below needs a manual edit" if a.patch else "no patch")
+    expl = " ".join(a.explanation.split())
+    return f"  - AI fix ({a.verdict or 'no verdict'}, {status}): {expl}"
+
+
+def _ai_section(manual, skipped) -> list[str]:
+    out = ["", "## AI fix suggestions", "",
+           "Suggestions from a model, made from a short excerpt of each file. "
+           "Read every patch before applying it; nothing was changed for you."]
+    for a in manual:
+        f = a.finding
+        out += ["", f"### `{f.path}:{f.line}` {f.rule} (did not apply cleanly)",
+                "", "```diff", a.patch.rstrip("\n"), "```"]
+    if skipped:
+        out += ["", "Not sent to the model:", ""]
+        for f, reason in skipped:
+            where = f"{f.path}:{f.line}" if f.line else f.path
+            out.append(f"- `{where}` {f.rule}: {reason}")
+    return out
 
 
 def to_sarif(findings: list[scanners.Finding]) -> dict:
@@ -177,7 +227,8 @@ def to_sarif(findings: list[scanners.Finding]) -> dict:
             results.append({
                 "ruleId": f.rule,
                 "level": SARIF_LEVEL.get(rank_of(f), "note"),
-                "message": {"text": f.message or f.rule},
+                "message": {"text": (f.message or f.rule) +
+                            (f"\n\nSuggested fix: {f.fix}" if f.fix else "")},
                 "locations": [loc],
             })
         runs.append({

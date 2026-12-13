@@ -20,3 +20,12 @@ image = "jarvis-scanner:latest"
 memory = "4g"
 cpus = "2"
 timeout_seconds = 1800      # per scanner
+
+[ai]
+# Only used by `jarvis audit --ai-fix` (off by default). Needs ANTHROPIC_API_KEY.
+# Sends a short excerpt around each finding, never whole files, and never
+# findings that may contain a secret.
+model = "claude-sonnet-5-5"
+max_findings = 10           # excerpts sent per run, worst first
+context_lines = 30          # lines above and below each finding
+timeout_seconds = 120
