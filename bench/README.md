@@ -137,6 +137,16 @@ What the baseline says:
   constant shell command, a host allowlist. Telling those apart needs
   context, which is what milestone M4 is for.
 
+## Dependency labels go stale
+
+New advisories are published all the time, so a pinned version labeled
+safe can become vulnerable. Each dependency case's note says when it was
+labeled, and `expected.json` keeps a `changes` list. When a live run
+flags a "safe" dependency, check the advisory before calling it a false
+positive; if it's real, correct the label and record the change. (This
+happened on the first live run: Flask 3.0.3 is affected by
+CVE-2026-27205, published after the label was written.)
+
 ## Adding cases
 
 1. Add a function to a fixture app. Keep real bugs and safe look-alikes in

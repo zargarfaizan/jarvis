@@ -15,6 +15,10 @@ from jarvis.github import GitHub, parse_repo
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+# `jarvis bench run` exit codes: 0 ok, 1 recall dropped or a case newly
+# missed, 2 error, 3 incomplete run (a scanner failed or was skipped).
+EXIT_INCOMPLETE = 3
+
 
 def cmd_setup(args, settings) -> int:
     runtime = sandbox.detect_runtime(settings.sandbox.runtime)
@@ -189,8 +193,12 @@ def _layers(value: str) -> list[str]:
 
 def _record_history(result: dict, args) -> int:
     hdir = Path(args.history_dir)
+    # Only runs with the same coverage are comparable: an incomplete run
+    # (a scanner failed) leaves cases unassessed, which would look like a
+    # change in recall.
     previous = bench.load_history(hdir, dataset=args.dataset, cache=args.cache,
-                                  layer=result.get("layer"), source="live")
+                                  layer=result.get("layer"), source="live",
+                                  complete=bool(result.get("complete")))
     entry = bench.history_entry(result, args.name,
                                 (result.get("environment") or {}).get("jarvis", {})
                                 .get("commit") or workspace.head_commit(PROJECT_ROOT),
@@ -198,12 +206,18 @@ def _record_history(result: dict, args) -> int:
     path = bench.save_history(entry, hdir)
     print(f"history: saved {path}")
     cmp = bench.regression_against_history(result, previous)
+    incomplete = not result.get("complete")
+    if incomplete:
+        print("history: INCOMPLETE run (a scanner failed or was skipped): "
+              + "; ".join(result.get("scanner_problems") or []))
     if cmp is None:
         print("history: first comparable run, nothing to compare against")
-        return 0
+        return EXIT_INCOMPLETE if incomplete else 0
     print(f"history: compared with {cmp['against']}")
     print(bench.compare_markdown(cmp))
-    return 1 if cmp["recall_dropped"] else 0
+    if cmp["recall_dropped"]:
+        return 1
+    return EXIT_INCOMPLETE if incomplete else 0
 
 
 def cmd_bench_history(args, settings) -> int:

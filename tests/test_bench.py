@@ -276,8 +276,19 @@ def test_run_scanners_records_time_and_versions(tmp_path, monkeypatch):
 # --- corpus runs, comparison and CLI -------------------------------------
 
 def replay_golden(app: Path, out: Path) -> None:
-    """Stand-in for a real scan: copy the recorded output."""
+    """Stand-in for a real scan: copy the recorded output (incomplete: the
+    dependency audit didn't run when it was recorded)."""
     shutil.copytree(GOLDEN / app.name, out / "scans")
+
+
+def replay_complete(app: Path, out: Path) -> None:
+    """The recorded output, marked as if every scanner had finished."""
+    replay_golden(app, out)
+    p = out / "scans" / "summary.json"
+    data = json.loads(p.read_text())
+    for st in data["statuses"]:
+        st["status"], st["detail"] = "ok", ""
+    p.write_text(json.dumps(data))
 
 
 def test_run_corpus_with_recorded_output(tmp_path):
@@ -396,7 +407,7 @@ def test_cold_and_cached_runs_are_kept_apart(tmp_path):
 
 def test_cli_run_records_history_and_fails_on_regression(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.audit, "audit", lambda app, settings, out:
-                        replay_golden(app, out))
+                        replay_complete(app, out))
     hdir = tmp_path / "hist"
     args = ["bench", "run", "--corpus", str(FIXTURES), "-o", str(tmp_path / "out"),
             "--history-dir", str(hdir)]
@@ -476,10 +487,13 @@ def test_preserved_pre_and_post_m1_records():
 
 
 def test_live_runs_never_compare_against_recorded(tmp_path, monkeypatch, capsys):
+    """An incomplete live run is compared with nothing (not the recorded or
+    the complete live entries) and exits 3 so CI notices."""
     hdir = tmp_path / "hist"
     shutil.copytree(REPO / "bench" / "history", hdir)
     monkeypatch.setattr(cli.audit, "audit", lambda app, settings, out:
                         replay_golden(app, out))
     assert cli.main(["bench", "run", "--corpus", str(FIXTURES), "-o", str(tmp_path / "o"),
-                     "--history-dir", str(hdir), "--name", "first-live"]) == 0
-    assert "first comparable run" in capsys.readouterr().out
+                     "--history-dir", str(hdir), "--name", "first-live"]) == cli.EXIT_INCOMPLETE
+    out = capsys.readouterr().out
+    assert "first comparable run" in out and "INCOMPLETE run" in out
