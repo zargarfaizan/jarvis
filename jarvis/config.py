@@ -54,6 +54,7 @@ class Settings:
     engagements_file: Path | None = None
     audit_log: Path | None = None
     osv_db_dir: Path | None = None
+    memory_db: Path | None = None
     scope: ScopeSettings = field(default_factory=ScopeSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
     ai: AISettings = field(default_factory=AISettings)
@@ -65,6 +66,10 @@ class Settings:
     def audit_log_path(self) -> Path:
         from jarvis import paths
         return self.audit_log or paths.state_dir() / "audit-log.jsonl"
+
+    def memory_path(self) -> Path:
+        from jarvis import paths
+        return self.memory_db or paths.state_dir() / "memory.sqlite3"
 
     def osv_db_path(self) -> Path:
         from jarvis import paths
@@ -96,7 +101,7 @@ def load(path: Path | None = None) -> Settings:
 
     if "workdir" in data:
         settings.workdir = Path(data.pop("workdir"))
-    for key in ("engagements_file", "audit_log", "osv_db_dir"):
+    for key in ("engagements_file", "audit_log", "osv_db_dir", "memory_db"):
         if key in data:
             setattr(settings, key, Path(data.pop(key)).expanduser())
     _apply(settings.scope, data.pop("scope", {}), "scope")

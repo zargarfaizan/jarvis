@@ -27,7 +27,7 @@ from pathlib import Path
 from jarvis import auditlog, authz, safegit, sandbox, scanners
 from jarvis.config import Settings
 from jarvis.errors import JarvisError
-from jarvis.pipeline import ScanReport, run_scanners
+from jarvis.pipeline import ScanReport
 from jarvis.redact import redact
 
 # How strict the gate is. Each level fails on that rank or anything worse
@@ -87,7 +87,9 @@ def blocking(findings: list[scanners.Finding],
 
 
 def audit(path: Path, settings: Settings, out_dir: Path,
-          changed_since: str | None = None, log=print):
+          changed_since: str | None = None, log=print, mode: str = "standard",
+          use_cache: bool = True, resume_id: str | None = None,
+          meta: dict | None = None):
     """Run the scanners over a local checkout. Returns (report, findings),
     where `findings` is filtered to changed files when asked."""
     root = resolve_root(path)
@@ -107,9 +109,16 @@ def audit(path: Path, settings: Settings, out_dir: Path,
     decisions = {m: authz.authorize(f"local:{root}", m, engagements=engagements,
                                     log=audit_log)
                  for m in ("static", "dependency")}
-    report = run_scanners(root.name, root, out_dir / "scans", settings,
-                          runtime, log, step="[2/3]", decisions=decisions,
-                          audit=audit_log)
+    from jarvis import assess
+    log(f"      mode: {mode} ({scanners.MODE_EXPECTATIONS[mode]})")
+    report = assess.run(kind="audit", target=f"local:{root}", name=root.name,
+                        src_dir=root, scans_dir=out_dir / "scans", settings=settings,
+                        runtime=runtime, decisions=decisions, audit_log=audit_log,
+                        mode=mode, use_cache=use_cache, resume_id=resume_id,
+                        args={"path": str(root), "out_dir": str(out_dir),
+                              "changed_since": changed_since, "mode": mode,
+                              **(meta or {})},
+                        log=log)
     audit_log.write("report", target=f"local:{root}", path=str(out_dir),
                     state=report.state)
 

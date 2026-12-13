@@ -24,6 +24,23 @@ def clone(repo: str, dest: Path) -> None:
                           "check the repository name and your network")
 
 
+def remote_head(repo: str) -> str | None:
+    p = safegit.run(["ls-remote", f"https://github.com/{repo}.git", "HEAD"],
+                    network=True, timeout=60)
+    return p.stdout.split()[0] if p.returncode == 0 and p.stdout.split() else None
+
+
+def clone_or_reuse(repo: str, dest: Path) -> bool:
+    """Reuse an existing clone when the remote's HEAD hasn't moved (cheap
+    check, no download); otherwise clone fresh. Returns True if reused."""
+    if dest.exists() and (dest / ".git").exists():
+        local = head_commit(dest)
+        if local and local == remote_head(repo):
+            return True
+    clone(repo, dest)
+    return False
+
+
 def head_commit(clone_dir: Path) -> str | None:
     return safegit.head_commit(clone_dir)
 

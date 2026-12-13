@@ -382,22 +382,22 @@ Acceptance criteria
 ### M3 Memory, checkpoints and incremental work
 
 Tasks
-- [ ] `memory.py` (stdlib `sqlite3`, one database per workdir, every row
+- [x] `memory.py` (stdlib `sqlite3`, one database per workdir, every row
       keyed by repo so targets stay isolated): assessments, findings by
       fingerprint, human verdicts, scanner versions, timings, AI cache,
       checkpoints.
-- [ ] Skip the scan when commit, scanner versions and config are unchanged;
+- [x] Skip the scan when commit, scanner versions and config are unchanged;
       reuse the existing clone with a hardened fetch.
-- [ ] Carry human verdicts forward by fingerprint; a confirmed false
+- [x] Carry human verdicts forward by fingerprint; a confirmed false
       positive is reported in its own section, never as new.
-- [ ] `jarvis triage <id> --status ... --note ...` and `jarvis history`.
-- [ ] Modes (D10): `--mode quick|standard|comprehensive` on `scan` and
+- [x] `jarvis triage <id> --status ... --note ...` and `jarvis history`.
+- [x] Modes (D10): `--mode quick|standard|comprehensive` on `scan` and
       `audit`, intersected with the methods the target is authorized for.
-- [ ] Live progress: current step, scanner, elapsed time and findings so
+- [x] Live progress: current step, scanner, elapsed time and findings so
       far, on one updating line in a terminal and plain lines otherwise.
-- [ ] Per-assessment metrics stored and shown in `jarvis history`: wall
+- [x] Per-assessment metrics stored and shown in `jarvis history`: wall
       time, per-scanner time, peak memory and CPU time, findings by outcome.
-- [ ] Assessment states: complete, incomplete (a scanner failed),
+- [x] Assessment states: complete, incomplete (a scanner failed),
       interrupted, paused (AI limit). Checkpoint after each scanner and each
       AI review; `jarvis resume <assessment>`.
 
@@ -685,11 +685,28 @@ duplicate rate 48.3% → 16.2%; items reported 63 → 40.
 | `jarvis init`, `jarvis engagements`, user config folder | yes | yes | — |
 | Existing commands unchanged for in-scope targets | yes | all earlier tests pass | yes, benchmark unchanged |
 
+### M3 Memory, checkpoints and performance
+
+| Item | Implemented | Tested here | Verified in CI (real Docker) |
+|:--|:--|:--|:--|
+| SQLite memory per user, rows keyed by target | yes | yes, incl. isolation between targets | used by every CI scan |
+| Cache key from content, image, rule versions, config, mode, models; expires with the vulnerability DB | yes | yes: every invalidation path | cached benchmark run |
+| Clone reuse when the remote hasn't moved | yes | yes with fakes | not exercised (CI uses local fixtures) |
+| Verdicts by fingerprint; `triage`; never hidden | yes | yes | — |
+| Possibly fixed (A2), human confirms | yes | yes | — |
+| Checkpoints, `resume`, states | yes | yes with fakes | interrupt a real scan with SIGINT, check no containers left, resume |
+| Modes (D10) and quick rule set in the image | yes | yes | quick-mode benchmark |
+| Live progress (A10 time expectations) | yes | yes | output visible in CI logs |
+| Per-assessment metrics, `history` | yes | yes | — |
+| External benchmark (BenchmarkPython) with dev/holdout split | yes | converter and split tested; not run here | dev set on every PR, holdout on milestone merges |
+| Cold vs cached measured separately | yes | yes | both runs in CI |
+
 ## 12. Progress log
 
 | Date | Milestone | Notes |
 |:--|:--|:--|
 | 2026-12-12 | M0 | Repository review and plan. |
+| 2026-12-13 | M3 | Memory, cache reuse, verdict carry-over, possibly-fixed, checkpoints and resume, modes with a quick rule set, live progress, per-assessment metrics; OWASP BenchmarkPython with a fixed dev/holdout split; cold, cached and quick benchmarks in CI. Four CWE families added for BenchmarkPython categories. |
 | 2026-12-13 | M2 | Authorization, audit log, safe git, lockfile-only dependency audit with offline database, emergency stop, init. The hostile-repo test found that `git apply --check` inside a repo runs its filters (D15), fixed. |
 | 2026-12-13 | CI | Container workflow: real image build, live benchmark (precision 81.6%, recall 86.1%, 61 cases, all scanners ok), self dependency audit. First live run found a wrong label (Flask 3.0.3 is affected by CVE-2026-27205); corrected. |
 | 2026-12-13 | M1 | R29 to R33: reproducibility record, accuracy vs noise, scanner coverage, preserved pre- and post-M1 records, completion checklist (section 11). Competitive analysis corrected (local models; Strix ChatGPT sign-in). D12: no forced merging. |

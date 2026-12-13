@@ -21,7 +21,7 @@ concurrency:
 jobs:
   scanner-image:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,6 +45,47 @@ jobs:
           jarvis bench run --name "ci-${{ github.run_number }}" \
             --history-dir bench/history -o bench/out | tee bench-output.txt
           cat "bench/out/ci-${{ github.run_number }}/results.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cached benchmark (same corpus, warm caches)
+        run: |
+          jarvis bench run --name "ci-${{ github.run_number }}-cached" --cache cached \
+            --history-dir bench/history -o bench/out | tail -40
+
+      - name: Quick mode benchmark
+        run: |
+          jarvis bench run --name "ci-${{ github.run_number }}-quick" --mode quick \
+            --history-dir bench/history -o bench/out | tail -40
+
+      - name: External benchmark, dev set (OWASP BenchmarkPython)
+        run: |
+          jarvis bench external benchmarkpython --dataset dev \
+            --name "ci-${{ github.run_number }}" --history-dir bench/history -o bench/out \
+            | tee bench-external.txt | tail -60
+
+      - name: External benchmark, holdout set (milestone merges to main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          jarvis bench external benchmarkpython --dataset holdout \
+            --name "ci-${{ github.run_number }}" --history-dir bench/history -o bench/out \
+            | tail -60
+
+      - name: Interrupt a real scan, then resume it
+        run: |
+          set +e
+          timeout -s INT 6 jarvis audit bench/fixtures/python --no-cache -o resume-test
+          echo "interrupted with exit code $?"
+          set -e
+          left=$(docker ps -q --filter label=jarvis=1)
+          if [ -n "$left" ]; then echo "containers left running: $left"; exit 1; fi
+          aid=$(python - <<'PY'
+          from jarvis import config, memory
+          rows = memory.Memory(config.load().memory_path()).history(limit=5)
+          print(next(r["id"] for r in rows if r["state"] == "interrupted"))
+          PY
+          )
+          echo "resuming $aid"
+          jarvis resume "$aid" || test $? -eq 4
+          jarvis history | head -8
 
       - name: Print new history entries (to copy into bench/history)
         run: |

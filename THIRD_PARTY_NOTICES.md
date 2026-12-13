@@ -12,6 +12,7 @@ third-party code, data, rules or benchmarks adds a row here first.
 | Flawfinder | Separate tool in the scanner image | GPL-2.0-or-later | Not linked into Jarvis; used unmodified |
 | osv-scanner | Separate binary in the scanner image | Apache-2.0 | Used unmodified |
 | OSV vulnerability data | Queried at scan time, not stored in the repo | Varies by source (for example GitHub advisories are CC-BY-4.0) | Link each advisory to its osv.dev page (done in every issue); check a source's terms before storing its data |
+| OWASP BenchmarkPython | Benchmark test data, downloaded at run time by `jarvis bench external` and pinned to a commit; never copied into this repository | GPL-3.0 | Not distributed with Jarvis and not linked; used only as input to scanners |
 | pydantic | Python dependency | MIT | Keep license notice when redistributing |
 | CWE (MITRE) | CWE ids and links in `jarvis/cwe.py`; guidance text is Jarvis's own | CWE Terms of Use (free use with attribution) | Attribution in `jarvis/cwe.py` |
 | Strix, ARTEX | Studied for design principles only (see COMPETITIVE_ANALYSIS.md) | Apache-2.0, AGPL-3.0 | No code, prompts or configuration copied. ARTEX code must not be copied (AGPL). |

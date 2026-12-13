@@ -408,7 +408,7 @@ def test_cold_and_cached_runs_are_kept_apart(tmp_path):
 
 
 def test_cli_run_records_history_and_fails_on_regression(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cli.audit, "audit", lambda app, settings, out:
+    monkeypatch.setattr(cli.audit, "audit", lambda app, settings, out, **kw:
                         replay_complete(app, out))
     hdir = tmp_path / "hist"
     args = ["bench", "run", "--corpus", str(FIXTURES), "-o", str(tmp_path / "out"),
@@ -438,7 +438,7 @@ def test_history_never_overwrites(tmp_path):
 
 def test_run_scores_both_layers_from_one_scan(tmp_path, monkeypatch, capsys):
     scans = []
-    monkeypatch.setattr(cli.audit, "audit", lambda app, settings, out:
+    monkeypatch.setattr(cli.audit, "audit", lambda app, settings, out, **kw:
                         (scans.append(app.name), replay_golden(app, out)))
     assert cli.main(["bench", "run", "--corpus", str(FIXTURES), "-o", str(tmp_path),
                      "--name", "x", "--no-history"]) == 0
@@ -493,7 +493,7 @@ def test_live_runs_never_compare_against_recorded(tmp_path, monkeypatch, capsys)
     the complete live entries) and exits 3 so CI notices."""
     hdir = tmp_path / "hist"
     shutil.copytree(REPO / "bench" / "history", hdir)
-    monkeypatch.setattr(cli.audit, "audit", lambda app, settings, out:
+    monkeypatch.setattr(cli.audit, "audit", lambda app, settings, out, **kw:
                         replay_golden(app, out))
     assert cli.main(["bench", "run", "--corpus", str(FIXTURES), "-o", str(tmp_path / "o"),
                      "--history-dir", str(hdir), "--name", "first-live"]) == cli.EXIT_INCOMPLETE
