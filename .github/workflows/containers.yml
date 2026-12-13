@@ -71,20 +71,7 @@ jobs:
 
       - name: Interrupt a real scan, then resume it
         run: |
-          set +e
-          timeout -s INT 6 jarvis audit bench/fixtures/python --no-cache -o resume-test
-          echo "interrupted with exit code $?"
-          set -e
-          left=$(docker ps -q --filter label=jarvis=1)
-          if [ -n "$left" ]; then echo "containers left running: $left"; exit 1; fi
-          aid=$(python - <<'PY'
-          from jarvis import config, memory
-          rows = memory.Memory(config.load().memory_path()).history(limit=5)
-          print(next(r["id"] for r in rows if r["state"] == "interrupted"))
-          PY
-          )
-          echo "resuming $aid"
-          jarvis resume "$aid" || test $? -eq 4
+          python scripts/ci_interrupt_resume.py bench/fixtures/python resume-test
           jarvis history | head -8
 
       - name: Print new history entries (to copy into bench/history)
@@ -94,7 +81,13 @@ jobs:
 
       - name: Second scan reuses the cached database offline; check isolation
         run: |
-          jarvis audit bench/fixtures/python --fail-on none -o second-scan
+          # Unchanged code: the earlier result is reused and no container starts.
+          n=$(python -c "import json,sys,os; print(sum(json.loads(l)['event']=='container' for l in open(os.path.expanduser('~/.local/state/jarvis/audit-log.jsonl')) if l.strip()))")
+          jarvis audit bench/fixtures/python --fail-on none -o cached-scan | tee cached.txt
+          grep -q "nothing changed since assessment" cached.txt
+          test "$n" -eq "$(python -c "import json,sys,os; print(sum(json.loads(l)['event']=='container' for l in open(os.path.expanduser('~/.local/state/jarvis/audit-log.jsonl')) if l.strip()))")"
+          # Forced rescan: the dependency audit must use the cached database offline.
+          jarvis audit bench/fixtures/python --no-cache --fail-on none -o second-scan
           python scripts/ci_check_isolation.py ~/.local/state/jarvis/audit-log.jsonl
           cp ~/.local/state/jarvis/audit-log.jsonl audit-log.jsonl
 
