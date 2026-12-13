@@ -42,6 +42,18 @@ from jarvis.errors import JarvisError
 
 SCHEMA_VERSION = 1
 
+LANGUAGE_BY_EXT = {".py": "python", ".js": "javascript", ".mjs": "javascript",
+                   ".cjs": "javascript", ".jsx": "javascript", ".ts": "typescript",
+                   ".tsx": "typescript", ".go": "go", ".rs": "rust", ".java": "java",
+                   ".kt": "kotlin", ".rb": "ruby", ".php": "php", ".c": "c",
+                   ".h": "c", ".cc": "cpp", ".cpp": "cpp", ".cs": "csharp"}
+
+
+def language_of(case: dict) -> str:
+    if case["kind"] == "dependency":
+        return "dependencies"
+    return LANGUAGE_BY_EXT.get(Path(case["path"]).suffix.lower(), "other")
+
 
 class BenchError(JarvisError):
     pass
@@ -207,6 +219,8 @@ def score(summary: dict, expected: dict, layer: str | None = None) -> dict:
     not_assessed = []
     overall, by_kind = Score(), defaultdict(Score)
     by_cwe: dict[str, Score] = defaultdict(Score)
+    by_language: dict[str, Score] = defaultdict(Score)
+    by_category: dict[str, Score] = defaultdict(Score)
     by_tool_tp: dict[str, int] = defaultdict(int)
     results, matched_ids = [], set()
     duplicates = matched_total = 0
@@ -228,6 +242,8 @@ def score(summary: dict, expected: dict, layer: str | None = None) -> dict:
         by_kind[case["kind"]].add(outcome)
         if case.get("cwe"):
             by_cwe[case["cwe"]].add(outcome)
+        by_language[language_of(case)].add(outcome)
+        by_category[_category(case)].add(outcome)
         if outcome == "tp":
             for t in sorted({t for i in hits
                              for t in (findings[i].get("tools") or [findings[i].get("tool")])}):
@@ -250,6 +266,8 @@ def score(summary: dict, expected: dict, layer: str | None = None) -> dict:
         "overall": overall.metrics(),
         "by_kind": {k: v.metrics() for k, v in sorted(by_kind.items())},
         "by_cwe": {k: v.metrics() for k, v in sorted(by_cwe.items())},
+        "by_language": {k: v.metrics() for k, v in sorted(by_language.items())},
+        "by_category": {k: v.metrics() for k, v in sorted(by_category.items())},
         "true_positives_by_tool": dict(sorted(by_tool_tp.items())),
         "finding_precision": Score._ratio(in_vulnerable, total),
         "duplicates": duplicates,
@@ -262,6 +280,13 @@ def score(summary: dict, expected: dict, layer: str | None = None) -> dict:
         "false_alarms": [r.id for r in results if r.outcome == "fp"],
         "case_results": [asdict(r) for r in results],
     }
+
+
+def _category(case: dict) -> str:
+    if case["kind"] == "dependency":
+        return "vulnerable-dependency"
+    from jarvis import cwe
+    return cwe.family_of(cwe.normalize(case.get("cwe"))).key
 
 
 # --- resources -----------------------------------------------------------
@@ -326,6 +351,12 @@ def combine(per_app: dict[str, dict]) -> dict:
         o = res["overall"]
         total.tp += o["tp"]; total.fp += o["fp"]
         total.fn += o["fn"]; total.tn += o["tn"]
+    by_language, by_category = defaultdict(Score), defaultdict(Score)
+    for res in per_app.values():
+        for key, target in (("by_language", by_language), ("by_category", by_category)):
+            for name, m in res.get(key, {}).items():
+                t = target[name]
+                t.tp += m["tp"]; t.fp += m["fp"]; t.fn += m["fn"]; t.tn += m["tn"]
     findings = sum(r["findings"] for r in per_app.values())
     dups = sum(r["duplicates"] for r in per_app.values())
     matched = sum(sum(c["findings"] for c in r["case_results"])
@@ -345,6 +376,8 @@ def combine(per_app: dict[str, dict]) -> dict:
         "unlabeled_findings": sum(r["unlabeled_findings"] for r in per_app.values()),
         "total_scanner_seconds": round(sum(secs), 2) if secs else None,
         "peak_memory_bytes": max(mem) if mem else None,
+        "by_language": {k: v.metrics() for k, v in sorted(by_language.items())},
+        "by_category": {k: v.metrics() for k, v in sorted(by_category.items())},
     }
 
 
@@ -368,6 +401,63 @@ def run_corpus(corpus: Path, out_dir: Path, scan_one, log=print,
             "overall": combine(per_app), "apps": per_app}
 
 
+# --- history -------------------------------------------------------------
+
+HISTORY_KEYS = ("tp", "fp", "fn", "tn", "precision", "recall", "f1",
+                "false_positive_rate", "false_negative_rate", "duplicate_rate",
+                "unlabeled_findings", "total_scanner_seconds", "peak_memory_bytes")
+
+
+def history_entry(result: dict, name: str, commit: str | None,
+                  dataset: str = "dev", cache: str = "cold") -> dict:
+    """A compact, committable record of one run. `dataset` is dev or holdout;
+    `cache` is cold or cached, so the two kinds of run are never mixed."""
+    o = overall_of(result)
+    return {"schema": SCHEMA_VERSION, "name": name, "commit": commit,
+            "recorded": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "dataset": dataset, "cache": cache, "layer": result.get("layer"),
+            "overall": {k: o.get(k) for k in HISTORY_KEYS},
+            "by_language": o.get("by_language") or result.get("by_language", {}),
+            "by_category": o.get("by_category") or result.get("by_category", {}),
+            "missed": sorted(_missed(result))}
+
+
+def save_history(entry: dict, history_dir: Path) -> Path:
+    history_dir.mkdir(parents=True, exist_ok=True)
+    stamp = entry["recorded"].replace(":", "").replace("-", "")
+    path = history_dir / f"{stamp}-{entry['dataset']}-{entry['name']}.json"
+    path.write_text(json.dumps(entry, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def load_history(history_dir: Path, dataset: str | None = None,
+                 cache: str | None = None, layer: str | None = None) -> list[dict]:
+    entries = []
+    for p in sorted(Path(history_dir).glob("*.json")):
+        try:
+            e = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if (dataset and e.get("dataset") != dataset) or \
+                (cache and e.get("cache") != cache) or \
+                (layer and e.get("layer") != layer):
+            continue
+        e["_file"] = p.name
+        entries.append(e)
+    return entries
+
+
+def regression_against_history(result: dict, history: list[dict]) -> dict | None:
+    """Compare a run with the latest comparable history entry."""
+    if not history:
+        return None
+    last = history[-1]
+    before = {"overall": last["overall"], "missed": last.get("missed", [])}
+    cmp = compare(before, result)
+    cmp["against"] = last["_file"]
+    return cmp
+
+
 # --- comparing two runs --------------------------------------------------
 
 COMPARE_KEYS = ["precision", "recall", "f1", "false_positive_rate",
@@ -376,8 +466,9 @@ COMPARE_KEYS = ["precision", "recall", "f1", "false_positive_rate",
 
 
 def overall_of(result: dict) -> dict:
-    """Overall metrics from either a corpus run or a single-app score."""
-    if "apps" in result:
+    """Overall metrics from a corpus run, a single-app score or a history
+    entry."""
+    if "apps" in result or "dataset" in result or "missed" not in result:
         return result["overall"]
     o = dict(result["overall"])
     o.update({k: result.get(k) for k in ("finding_precision", "duplicate_rate",
@@ -441,6 +532,15 @@ def to_markdown(result: dict) -> str:
              f"| Unlabeled findings | {o.get('unlabeled_findings')} |",
              f"| Scanner time | {_secs(o.get('total_scanner_seconds'))} |",
              f"| Peak scanner memory | {_mb(o.get('peak_memory_bytes'))} |"]
+    for title, key in (("By language", "by_language"), ("By category", "by_category")):
+        table = o.get(key) or result.get(key) or {}
+        if table:
+            lines += ["", f"## {title}", "",
+                      "| | TP | FP | FN | TN | Precision | Recall |",
+                      "|:--|--:|--:|--:|--:|--:|--:|"]
+            for name, m in table.items():
+                lines.append(f"| {name} | {m['tp']} | {m['fp']} | {m['fn']} | "
+                             f"{m['tn']} | {_pct(m['precision'])} | {_pct(m['recall'])} |")
     apps = result.get("apps") or {"result": result}
     for name, r in apps.items():
         lines += ["", f"## {name}", ""]

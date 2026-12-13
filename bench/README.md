@@ -29,6 +29,13 @@ jarvis bench compare bench/out/baseline/results.json bench/out/after-change/resu
 `compare` exits with code 1 if recall dropped or any previously found case
 is now missed, so it can gate a change.
 
+Every `bench run` is also saved to `bench/history/` (commit these files)
+and compared with the last comparable run: same dataset (`--dataset dev`
+or `holdout`), same cache state (`--cache cold` or `cached`) and same
+layer. A recall drop or newly missed case makes the run exit with code 1.
+`jarvis bench history` lists past runs. Results are broken down per
+language and per vulnerability category as well as overall.
+
 To score results you already have, without scanning:
 
 ```bash

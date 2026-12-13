@@ -162,6 +162,41 @@ def cmd_bench_run(args, settings) -> int:
                               layer=args.layer)
     result["name"] = args.name
     _write_bench(result, out_dir / "results.json", bench.to_markdown)
+    if args.no_history:
+        return 0
+    return _record_history(result, args)
+
+
+def _record_history(result: dict, args) -> int:
+    hdir = Path(args.history_dir)
+    previous = bench.load_history(hdir, dataset=args.dataset, cache=args.cache,
+                                  layer=result.get("layer"))
+    entry = bench.history_entry(result, args.name,
+                                workspace.head_commit(PROJECT_ROOT),
+                                dataset=args.dataset, cache=args.cache)
+    path = bench.save_history(entry, hdir)
+    print(f"history: saved {path}")
+    cmp = bench.regression_against_history(result, previous)
+    if cmp is None:
+        print("history: first comparable run, nothing to compare against")
+        return 0
+    print(f"history: compared with {cmp['against']}")
+    print(bench.compare_markdown(cmp))
+    return 1 if cmp["recall_dropped"] else 0
+
+
+def cmd_bench_history(args, settings) -> int:
+    entries = bench.load_history(Path(args.history_dir), dataset=args.dataset)
+    if not entries:
+        print(f"no history in {args.history_dir}")
+        return 0
+    print("| Recorded | Name | Dataset | Cache | Layer | Precision | Recall | FN |")
+    print("|:--|:--|:--|:--|:--|--:|--:|--:|")
+    for e in entries:
+        o = e["overall"]
+        print(f"| {e['recorded']} | {e['name']} | {e['dataset']} | {e['cache']} | "
+              f"{e.get('layer')} | {bench._pct(o.get('precision'))} | "
+              f"{bench._pct(o.get('recall'))} | {o.get('fn')} |")
     return 0
 
 
@@ -262,7 +297,21 @@ def build_parser() -> argparse.ArgumentParser:
                    help="where results go (default: bench/out)")
     b.add_argument("--layer", choices=bench.LAYERS,
                    help="raw scanner output or merged issues (default: issues)")
+    b.add_argument("--dataset", choices=["dev", "holdout"], default="dev",
+                   help="which labeled set this is; holdout runs are kept "
+                        "separate (default: dev)")
+    b.add_argument("--cache", choices=["cold", "cached"], default="cold",
+                   help="record whether caches were empty (cold) or warm; "
+                        "the two are never compared (default: cold)")
+    b.add_argument("--history-dir", default="bench/history",
+                   help="where run history is kept (default: bench/history)")
+    b.add_argument("--no-history", action="store_true",
+                   help="don't save or compare against history")
     b.set_defaults(func=cmd_bench_run)
+    b = bsub.add_parser("history", help="list saved benchmark runs")
+    b.add_argument("--history-dir", default="bench/history")
+    b.add_argument("--dataset", choices=["dev", "holdout"])
+    b.set_defaults(func=cmd_bench_history)
     b = bsub.add_parser("score", help="score existing results; no scanning")
     b.add_argument("results", help="audit output folder, scans folder or summary.json")
     b.add_argument("expected", help="ground-truth expected.json")

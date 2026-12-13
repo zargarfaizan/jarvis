@@ -44,6 +44,14 @@ Agreed with the owner on 2026-12-12:
 | R18 | Quick, standard and comprehensive modes within authorized scope | M3, M6 | Each mode's scanners and AI use are fixed in code and tested; a mode never adds a method the engagement doesn't allow |
 | R19 | Developer-friendly reports with actionable fixes and regression-test advice | M5 | Every finding in `report.md` has a fix step and a regression-test suggestion |
 | R20 | Track duration, resource use and Claude usage | M1 (bench), M3 (every assessment), M4 (Claude) | Stored per assessment and shown in the report and `jarvis history` |
+| R21 | Grow the benchmark with independent, established datasets | M3 onward (section 6a) | Each added dataset has a license record, a loader test and scores in history |
+| R22 | Separate holdout set against overfitting | M3 (section 6a) | Holdout scores recorded at milestone ends only; tuning PRs show dev scores |
+| R23 | Accuracy per language and per vulnerability category | M1 | `bench` reports both; history keeps them |
+| R24 | Keep historical benchmark results; detect regressions | M1 | `bench run` saves to `bench/history/` and exits 1 on a recall drop or newly missed case |
+| R25 | AI-assisted accuracy measured separately from scanner-only | M4 | Layers `raw`, `issues`, `reviewed` scored separately on the same run |
+| R26 | Cold and cached performance tracked separately | M1 (labels), M3 (measured) | History entries are tagged cold or cached and never compared across |
+| R27 | Reports separate verified findings from unverified observations | M5 | Separate sections; "verified" only with a human decision and evidence (A1) |
+| R28 | Review third-party licenses before any reuse | All | `THIRD_PARTY_NOTICES.md` entry required in the PR that adds anything third-party |
 
 ## 3. What exists today (v0.1 + `audit` + fix suggestions)
 
@@ -268,6 +276,8 @@ Tasks
       Claude Code presence and auth method. One line per check with a fix
       hint; exit code 0 only if required checks pass. Missing Claude is a
       warning, not a failure.
+- [x] Per-language and per-category metrics (R23) and saved run history
+      with regression detection (R24), tagged by dataset and cache state.
 - [x] Clear errors: one exception type per failure kind, each printed as
       "what happened" plus "how to fix it", no Python traceback unless
       `--debug`.
@@ -501,6 +511,50 @@ Acceptance criteria
 - 0 requests to hosts outside the lab network (verified by capture).
 - Labs removed after every run, including failed runs.
 
+## 6a. Benchmark program
+
+The benchmark is how every accuracy claim is checked. It grows in three
+tiers, and results are kept apart so one can't be tuned against another.
+
+| Tier | What | Used for | Status |
+|:--|:--|:--|:--|
+| Dev corpus | `bench/fixtures/`: hand-written apps, real bugs and safe look-alikes | Daily development and PR checks | 61 cases (M1) |
+| External benchmarks | Established, independently built datasets, run locally: OWASP BenchmarkPython (expected-results file), the OpenSSF CVE Benchmark (real JavaScript CVEs with fixed and vulnerable versions), NIST SARD/Juliet test cases for C and Java when those languages matter | Broader coverage per language and category | Added from M3 onward, one PR each, each after a license check (many benchmark suites are GPL; they are downloaded at run time and never vendored into Jarvis) |
+| Holdout | A subset of the external benchmarks plus real CVE fix commits from projects `discover` finds, fixed **before** related tuning and never inspected while tuning | Milestone-end check against overfitting | Set up in M3 |
+
+Rules:
+- **Tune only on dev.** A PR may not change a rule, family or prompt to fix
+  a holdout miss unless the same miss is first reproduced in a dev case.
+- **Holdout runs happen at milestone ends**, are recorded with
+  `--dataset holdout`, and their scores are reported, good or bad.
+- **Recall gates every change.** `bench run` exits 1 when recall drops or a
+  previously found case is missed, against the last comparable history
+  entry (same dataset, cache state and layer).
+- **Layers are scored separately:** `raw` (scanner output), `issues`
+  (merged), and from M4 `reviewed` (after AI labels). An AI change is judged
+  by `reviewed` against `issues` on the same run.
+- **Cold and cached runs are tagged** and never compared with each other.
+- **Per language and per category** results are reported and kept in
+  history, so a gain in one place can't hide a loss in another.
+
+## 6b. Improvements adopted from the competitive analysis
+
+See `COMPETITIVE_ANALYSIS.md`. Each is implemented from the principle, not
+copied, and folded into an existing milestone:
+
+| Ref | Principle | Milestone |
+|:--|:--|:--|
+| A1 | Evidence strength shown per issue; verbatim-quote check for AI claims | M4, M5 |
+| A2 | Rescan marks a vanished fingerprint "possibly fixed"; a person confirms | M3 |
+| A3 | Nonce-tagged boundary around everything sent to the model | M4 |
+| A4 | Budget pre-check: don't start a review the budget can't finish | M4 |
+| A5 | Log every scope or engagement change with old and new value | M2 |
+| A6 | A Claude Code skill that drives `jarvis review` | M4 |
+| A7 | Per-finding Markdown, `report.json`, CSV, SARIF, run summary | M5 |
+| A8 | CI mode that detects the PR base, documented exit codes | M6 |
+| A9 | Static triage decides what gets AI review first | M4 |
+| A10 | Time expectations per mode | M3 |
+
 ## 7. Not doing (and why)
 
 - **No testing of live third-party systems.** Public repos stay static.
@@ -512,6 +566,10 @@ Acceptance criteria
 - **No automatic disclosure.** Jarvis drafts; a person sends.
 - **No multi-agent setup and no big folder reshuffle.**
 - **No new scanners before M1 is done**, except in M6.
+- **No code from ARTEX (AGPL-3.0)**, and nothing from either competitor
+  without a license record (R28).
+- **No telemetry, no writable source mounts, no model-judged dedup**
+  (see the competitive analysis, section 5).
 
 ## 8. Things to watch
 
@@ -561,6 +619,7 @@ Commands for each milestone are added here as they land.
 | Date | Milestone | Notes |
 |:--|:--|:--|
 | 2026-12-12 | M0 | Repository review and plan. |
+| 2026-12-13 | M1 (2 of 2) | Added per-language and per-category metrics and run history; R21 to R28; benchmark program (6a); competitive analysis and adopted principles (6b). |
 | 2026-12-12 | M1 (2 of 2) | Findings model with R12 fields, CWE families, merging, fingerprints, redaction, `doctor`, error hints. On recorded output: Python duplicate rate 53.3% → 22.2%, JS 33.3% → 0%; recall, precision and every case outcome unchanged; 63 of 63 observations kept as evidence; 0 fixture secrets in any output. Remaining Python duplicates are different-family pairs (Bandit maps `eval` to CWE-78 and Flask debug to CWE-94; build-vs-execute SQL on adjacent lines). |
 | 2026-12-12 | M1 (1 of 2) | Benchmark harness, 61-case labeled corpus, golden scanner output, resource and version capture. Code-only baseline from recorded output: precision 77.4%, recall 82.8%, Python duplicate rate 53.3% (`bench/README.md`). Not verified here: container runs, resource numbers, dependency cases. |
 | 2026-12-12 | M0 | Added R12 to R20: two-stage review, outcome labels, modes, doctor and init, developer reports, usage tracking. |

@@ -352,3 +352,62 @@ def test_default_layer_is_issues_when_present():
 def test_old_results_without_issues_need_raw_layer():
     with pytest.raises(bench.BenchError, match="--layer raw"):
         bench.score({"findings": []}, EXPECTED, layer="issues")
+
+
+# --- per-language / per-category metrics and history ----------------------
+
+def test_metrics_by_language_and_category(tmp_path):
+    result = bench.run_corpus(FIXTURES, tmp_path, replay_golden, log=lambda m: None)
+    langs = result["overall"]["by_language"]
+    assert set(langs) >= {"python", "javascript", "typescript"}
+    assert "dependencies" not in langs          # not assessed in golden output
+    total = sum(m["tp"] + m["fn"] for m in langs.values())
+    assert total == result["overall"]["tp"] + result["overall"]["fn"]
+    cats = result["overall"]["by_category"]
+    assert cats["sql-injection"]["tp"] == 3     # py fstring, py concat, js concat
+    assert cats["prototype-pollution"]["fn"] == 1
+    md = bench.to_markdown(result)
+    assert "## By language" in md and "## By category" in md
+
+
+def test_history_saves_and_detects_regressions(tmp_path):
+    hdir = tmp_path / "history"
+    good = bench.run_corpus(FIXTURES, tmp_path / "a", replay_golden, log=lambda m: None)
+    bench.save_history(bench.history_entry(good, "base", "abc"), hdir)
+    # Same dataset, cache and layer: compared. A holdout entry is not.
+    bench.save_history(bench.history_entry(good, "other", "abc", dataset="holdout"), hdir)
+    hist = bench.load_history(hdir, dataset="dev", cache="cold", layer=good["layer"])
+    assert [e["name"] for e in hist] == ["base"]
+    assert not bench.regression_against_history(good, hist)["recall_dropped"]
+
+    worse = json.loads(json.dumps(good))
+    worse["overall"]["recall"] = 0.5
+    worse["apps"]["python"]["missed"].append("py-eval")
+    cmp = bench.regression_against_history(worse, hist)
+    assert cmp["recall_dropped"] and cmp["newly_missed"] == ["py-eval"]
+
+
+def test_cold_and_cached_runs_are_kept_apart(tmp_path):
+    good = bench.run_corpus(FIXTURES, tmp_path / "a", replay_golden, log=lambda m: None)
+    bench.save_history(bench.history_entry(good, "warm", "abc", cache="cached"),
+                       tmp_path / "h")
+    assert bench.load_history(tmp_path / "h", cache="cold") == []
+
+
+def test_cli_run_records_history_and_fails_on_regression(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.audit, "audit", lambda app, settings, out:
+                        replay_golden(app, out))
+    hdir = tmp_path / "hist"
+    args = ["bench", "run", "--corpus", str(FIXTURES), "-o", str(tmp_path / "out"),
+            "--history-dir", str(hdir)]
+    assert cli.main(args + ["--name", "one"]) == 0
+    assert "first comparable run" in capsys.readouterr().out
+    assert cli.main(args + ["--name", "two"]) == 0
+    assert len(list(hdir.glob("*.json"))) == 2
+    # Make the saved history look better than today: a regression.
+    for f in hdir.glob("*.json"):
+        e = json.loads(f.read_text())
+        e["overall"]["recall"] = 1.0
+        f.write_text(json.dumps(e))
+    assert cli.main(args + ["--name", "three"]) == 1
+    assert cli.main(["bench", "history", "--history-dir", str(hdir)]) == 0
