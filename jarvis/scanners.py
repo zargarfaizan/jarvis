@@ -16,7 +16,8 @@ from typing import Callable
 
 SKIP_DIRS = {".git", "node_modules", "vendor", "third_party", "third-party",
              "dist", "build", "target", ".venv", "venv", "__pycache__",
-             ".tox", "site-packages", "bower_components"}
+             ".tox", "site-packages", "bower_components",
+             ".jarvis"}  # audit's own output folder
 
 # Code that ships to users is what gets CVEs; these folders rarely do.
 NON_PRODUCT_DIRS = {"tests", "test", "testing", "examples", "example", "docs",

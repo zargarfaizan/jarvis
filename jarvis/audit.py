@@ -1,0 +1,195 @@
+"""Own-code mode: scan a local checkout you own, for use as a CI gate.
+
+`jarvis scan` is for other people's public projects, so it insists on a
+scope check and a disclosure channel first. `jarvis audit` is for code you
+already have on disk and are responsible for, such as your own app in a CI
+job. It skips the GitHub scope check (there is nobody to disclose to but
+yourself) and never clones or fetches anything; every other protection
+stays the same: scanners run in the same locked-down container, the source
+is mounted read-only, and only the dependency audit gets network access.
+
+Typical CI use:
+
+    jarvis audit . --changed-since origin/main --fail-on high --sarif jarvis.sarif
+
+That scans the whole tree (so findings have full context), reports only
+findings in files changed since `origin/main`, and exits with code 4 if any
+of them are HIGH or worse.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import subprocess
+from collections import Counter
+from pathlib import Path
+
+from jarvis import sandbox, scanners
+from jarvis.config import Settings
+from jarvis.pipeline import ScanReport, run_scanners
+
+# How strict the gate is. Each level fails on that rank or anything worse
+# (see scanners.SEVERITY_ORDER: 0 critical, 1 high, 2 medium/dependency, 3 low).
+FAIL_LEVELS = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+FAIL_CHOICES = [*FAIL_LEVELS, "none"]
+
+EXIT_GATE_FAILED = 4
+
+SARIF_LEVEL = {0: "error", 1: "error", 2: "warning", 3: "note"}
+
+
+class AuditError(RuntimeError):
+    pass
+
+
+def resolve_root(path: Path) -> Path:
+    root = path.resolve()
+    if not root.is_dir():
+        raise AuditError(f"{path} is not a folder")
+    return root
+
+
+def changed_files(root: Path, since: str) -> set[str]:
+    """Files added, copied, modified or renamed between `since` and HEAD.
+
+    Uses the merge base (`since...HEAD`), so on a pull request it means
+    "what this branch changed", not "everything that differs from main".
+    Paths are relative to `root`.
+    """
+    cmd = ["git", "-C", str(root), "diff", "--relative", "--name-only",
+           "--diff-filter=ACMR", f"{since}...HEAD"]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise AuditError(
+            f"could not diff against {since!r}: {p.stderr.strip()} "
+            "(in CI, check out with fetch-depth: 0 so the base branch exists)")
+    return {line.strip() for line in p.stdout.splitlines() if line.strip()}
+
+
+def only_changed(findings: list[scanners.Finding],
+                 changed: set[str]) -> list[scanners.Finding]:
+    """Keep findings in changed files. A dependency finding is kept when its
+    lockfile changed, i.e. the change added or bumped a dependency."""
+    return [f for f in findings if f.path in changed]
+
+
+def rank_of(f: scanners.Finding) -> int:
+    return scanners.SEVERITY_ORDER.get(f.severity, 4)
+
+
+def blocking(findings: list[scanners.Finding],
+             fail_on: str) -> list[scanners.Finding]:
+    if fail_on == "none":
+        return []
+    limit = FAIL_LEVELS[fail_on]
+    return [f for f in findings if rank_of(f) <= limit]
+
+
+def audit(path: Path, settings: Settings, out_dir: Path,
+          changed_since: str | None = None, log=print):
+    """Run the scanners over a local checkout. Returns (report, findings),
+    where `findings` is filtered to changed files when asked."""
+    root = resolve_root(path)
+    changed = changed_files(root, changed_since) if changed_since else None
+
+    runtime = sandbox.detect_runtime(settings.sandbox.runtime)
+    if not sandbox.image_exists(runtime, settings.sandbox.image):
+        raise sandbox.SandboxError(
+            f"scanner image {settings.sandbox.image} not found; "
+            "run `jarvis setup` first")
+
+    log(f"[1/3] auditing {root} (local checkout, no scope check, no clone)")
+    if changed is not None:
+        log(f"      {len(changed)} file(s) changed since {changed_since}")
+    report = run_scanners(root.name, root, out_dir / "scans", settings,
+                          runtime, log, step="[2/3]")
+
+    findings = report.findings
+    if changed is not None:
+        findings = only_changed(findings, changed)
+    log("[3/3] writing report")
+    return report, findings
+
+
+def write_report(path: Path, report: ScanReport,
+                 findings: list[scanners.Finding], fail_on: str,
+                 changed_since: str | None, top: int = 50) -> None:
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    blocked = blocking(findings, fail_on)
+    verdict = ("FAIL" if blocked else "PASS") if fail_on != "none" else "REPORT ONLY"
+    scope_line = (f"files changed since `{changed_since}`" if changed_since
+                  else "whole tree")
+    lines = [
+        f"# Jarvis audit: {verdict}",
+        "",
+        "| | |",
+        "|:--|:--|",
+        f"| Scanned | {now} |",
+        f"| Commit | `{report.commit or 'unknown'}` |",
+        f"| Findings shown | {scope_line} |",
+        f"| Gate | fail on `{fail_on}` |",
+        f"| Languages | {', '.join(f'{k} ({v})' for k, v in Counter(report.languages).most_common()) or 'none detected'} |",
+        "",
+        "## Scanners",
+        "",
+        "| Scanner | Status | Findings (all files) |",
+        "|:--|:--|--:|",
+    ]
+    for s in report.statuses:
+        status = s.status + (f" ({s.detail})" if s.detail else "")
+        lines.append(f"| {s.name} | {status} | {s.findings} |")
+
+    lines += ["", f"## Findings ({min(top, len(findings))} of {len(findings)})",
+              ""]
+    if not findings:
+        lines.append("No findings.")
+    for f in findings[:top]:
+        mark = "BLOCKING " if f in blocked else ""
+        where = f"{f.path}:{f.line}" if f.line else f.path
+        msg = " ".join(f.message.split())[:200]
+        lines.append(f"- {mark}**{f.severity}** `{f.rule}` ({f.tool}) "
+                     f"at `{where}`: {msg}")
+    lines += [
+        "",
+        "Scanner output is a lead, not a confirmed vulnerability. To accept a "
+        "false positive, suppress it in the code (`# nosemgrep`, `# nosec`) "
+        "with a short reason so the decision is reviewed with the change.",
+        "",
+    ]
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def to_sarif(findings: list[scanners.Finding]) -> dict:
+    """SARIF 2.1.0, one run per tool, for GitHub code scanning upload."""
+    by_tool: dict[str, list[scanners.Finding]] = {}
+    for f in findings:
+        by_tool.setdefault(f.tool, []).append(f)
+    runs = []
+    for tool, items in sorted(by_tool.items()):
+        results = []
+        for f in items:
+            region = {"startLine": f.line} if f.line else {}
+            loc = {"physicalLocation": {
+                "artifactLocation": {"uri": f.path or "."}}}
+            if region:
+                loc["physicalLocation"]["region"] = region
+            results.append({
+                "ruleId": f.rule,
+                "level": SARIF_LEVEL.get(rank_of(f), "note"),
+                "message": {"text": f.message or f.rule},
+                "locations": [loc],
+            })
+        runs.append({
+            "tool": {"driver": {"name": f"jarvis/{tool}",
+                                "informationUri": "https://github.com/zargarfaizan/jarvis"}},
+            "results": results,
+        })
+    return {"version": "2.1.0",
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "runs": runs}
+
+
+def write_sarif(path: Path, findings: list[scanners.Finding]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(to_sarif(findings), indent=2), encoding="utf-8")

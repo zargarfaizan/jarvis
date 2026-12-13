@@ -1,0 +1,59 @@
+# Example: gate every pull request on `jarvis audit`.
+#
+# Copy this file into YOUR project at .github/workflows/jarvis-audit.yml.
+# It scans the whole tree in the Jarvis sandbox, reports only findings in
+# files the pull request changed, fails the check on HIGH or worse, and
+# uploads the findings to the repository's Security tab.
+
+name: jarvis audit
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write   # needed to upload SARIF to code scanning
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # --changed-since needs the base branch history
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Jarvis and build the scanner image
+        run: |
+          git clone --depth 1 https://github.com/zargarfaizan/jarvis.git "$RUNNER_TEMP/jarvis"
+          pip install -e "$RUNNER_TEMP/jarvis"
+          jarvis setup --context "$RUNNER_TEMP/jarvis"
+
+      - name: Audit
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            jarvis audit . --changed-since "origin/${{ github.base_ref }}" \
+              --fail-on high --sarif jarvis.sarif
+          else
+            # On main, scan everything but only report, don't fail the push.
+            jarvis audit . --fail-on none --sarif jarvis.sarif
+          fi
+
+      - name: Upload findings to code scanning
+        if: always() && hashFiles('jarvis.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: jarvis.sarif
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-report
+          path: .jarvis/report.md
+          if-no-files-found: ignore
