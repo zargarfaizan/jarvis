@@ -1,0 +1,5 @@
+Flask==3.0.3
+Jinja2==3.1.2
+PyYAML==5.3
+requests==2.19.1
+itsdangerous==2.2.0

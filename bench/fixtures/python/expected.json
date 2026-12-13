@@ -1,0 +1,574 @@
+{
+  "version": 1,
+  "labeled": "2026-12-12",
+  "description": "Ground truth for the python fixture app. Each code case covers one function (start_line..end_line). Labels describe the code, not any scanner's opinion. Dependency labels reflect advisories known on the labeled date.",
+  "cases": [
+    {
+      "id": "py-sqli-fstring",
+      "kind": "code",
+      "path": "app/db.py",
+      "lines": [
+        [
+          12,
+          16
+        ]
+      ],
+      "anchors": [
+        "def get_user_by_name"
+      ],
+      "cwe": "CWE-89",
+      "vulnerable": true,
+      "note": "f-string SQL with caller input"
+    },
+    {
+      "id": "py-sqli-param",
+      "kind": "code",
+      "path": "app/db.py",
+      "lines": [
+        [
+          19,
+          23
+        ]
+      ],
+      "anchors": [
+        "def get_user_by_email"
+      ],
+      "cwe": "CWE-89",
+      "vulnerable": false,
+      "note": "parameterized query"
+    },
+    {
+      "id": "py-sqli-concat",
+      "kind": "code",
+      "path": "app/db.py",
+      "lines": [
+        [
+          26,
+          29
+        ]
+      ],
+      "anchors": [
+        "def search_users"
+      ],
+      "cwe": "CWE-89",
+      "vulnerable": true,
+      "note": "string-concatenated SQL"
+    },
+    {
+      "id": "py-sqli-allowlist",
+      "kind": "code",
+      "path": "app/db.py",
+      "lines": [
+        [
+          32,
+          36
+        ]
+      ],
+      "anchors": [
+        "def list_users_sorted"
+      ],
+      "cwe": "CWE-89",
+      "vulnerable": false,
+      "note": "f-string SQL but column is allowlisted"
+    },
+    {
+      "id": "py-cmdi-shell",
+      "kind": "code",
+      "path": "app/commands.py",
+      "lines": [
+        [
+          7,
+          8
+        ]
+      ],
+      "anchors": [
+        "def ping_host("
+      ],
+      "cwe": "CWE-78",
+      "vulnerable": true,
+      "note": "shell=True with input"
+    },
+    {
+      "id": "py-cmdi-list",
+      "kind": "code",
+      "path": "app/commands.py",
+      "lines": [
+        [
+          11,
+          12
+        ]
+      ],
+      "anchors": [
+        "def ping_host_args"
+      ],
+      "cwe": "CWE-78",
+      "vulnerable": false,
+      "note": "argument list, no shell"
+    },
+    {
+      "id": "py-cmdi-system",
+      "kind": "code",
+      "path": "app/commands.py",
+      "lines": [
+        [
+          15,
+          16
+        ]
+      ],
+      "anchors": [
+        "def backup_folder"
+      ],
+      "cwe": "CWE-78",
+      "vulnerable": true,
+      "note": "os.system with input"
+    },
+    {
+      "id": "py-cmdi-constant",
+      "kind": "code",
+      "path": "app/commands.py",
+      "lines": [
+        [
+          19,
+          20
+        ]
+      ],
+      "anchors": [
+        "def git_version"
+      ],
+      "cwe": "CWE-78",
+      "vulnerable": false,
+      "note": "shell=True but constant command"
+    },
+    {
+      "id": "py-yaml-load",
+      "kind": "code",
+      "path": "app/serialization.py",
+      "lines": [
+        [
+          11,
+          12
+        ]
+      ],
+      "anchors": [
+        "def load_config("
+      ],
+      "cwe": "CWE-502",
+      "vulnerable": true,
+      "note": "yaml.load with full Loader"
+    },
+    {
+      "id": "py-yaml-safe",
+      "kind": "code",
+      "path": "app/serialization.py",
+      "lines": [
+        [
+          15,
+          16
+        ]
+      ],
+      "anchors": [
+        "def load_config_safely"
+      ],
+      "cwe": "CWE-502",
+      "vulnerable": false,
+      "note": "yaml.safe_load"
+    },
+    {
+      "id": "py-pickle",
+      "kind": "code",
+      "path": "app/serialization.py",
+      "lines": [
+        [
+          19,
+          20
+        ]
+      ],
+      "anchors": [
+        "def restore_session("
+      ],
+      "cwe": "CWE-502",
+      "vulnerable": true,
+      "note": "pickle from cookie"
+    },
+    {
+      "id": "py-json-session",
+      "kind": "code",
+      "path": "app/serialization.py",
+      "lines": [
+        [
+          23,
+          24
+        ]
+      ],
+      "anchors": [
+        "def restore_session_json"
+      ],
+      "cwe": "CWE-502",
+      "vulnerable": false,
+      "note": "json from cookie"
+    },
+    {
+      "id": "py-eval",
+      "kind": "code",
+      "path": "app/serialization.py",
+      "lines": [
+        [
+          27,
+          28
+        ]
+      ],
+      "anchors": [
+        "def calculate"
+      ],
+      "cwe": "CWE-95",
+      "vulnerable": true,
+      "note": "eval of input"
+    },
+    {
+      "id": "py-literal-eval",
+      "kind": "code",
+      "path": "app/serialization.py",
+      "lines": [
+        [
+          31,
+          32
+        ]
+      ],
+      "anchors": [
+        "def parse_literal"
+      ],
+      "cwe": "CWE-95",
+      "vulnerable": false,
+      "note": "ast.literal_eval"
+    },
+    {
+      "id": "py-path-traversal",
+      "kind": "code",
+      "path": "app/files.py",
+      "lines": [
+        [
+          10,
+          12
+        ]
+      ],
+      "anchors": [
+        "def read_upload("
+      ],
+      "cwe": "CWE-22",
+      "vulnerable": true,
+      "note": "join without containment check"
+    },
+    {
+      "id": "py-path-checked",
+      "kind": "code",
+      "path": "app/files.py",
+      "lines": [
+        [
+          15,
+          20
+        ]
+      ],
+      "anchors": [
+        "def read_upload_checked"
+      ],
+      "cwe": "CWE-22",
+      "vulnerable": false,
+      "note": "resolve + is_relative_to"
+    },
+    {
+      "id": "py-mktemp",
+      "kind": "code",
+      "path": "app/files.py",
+      "lines": [
+        [
+          23,
+          24
+        ]
+      ],
+      "anchors": [
+        "def staging_path"
+      ],
+      "cwe": "CWE-377",
+      "vulnerable": true,
+      "note": "tempfile.mktemp race"
+    },
+    {
+      "id": "py-mkstemp",
+      "kind": "code",
+      "path": "app/files.py",
+      "lines": [
+        [
+          27,
+          29
+        ]
+      ],
+      "anchors": [
+        "def staging_file"
+      ],
+      "cwe": "CWE-377",
+      "vulnerable": false,
+      "note": "tempfile.mkstemp"
+    },
+    {
+      "id": "py-ssti",
+      "kind": "code",
+      "path": "app/web.py",
+      "lines": [
+        [
+          13,
+          16
+        ]
+      ],
+      "anchors": [
+        "def hello("
+      ],
+      "cwe": "CWE-1336",
+      "vulnerable": true,
+      "note": "template built from input"
+    },
+    {
+      "id": "py-template-var",
+      "kind": "code",
+      "path": "app/web.py",
+      "lines": [
+        [
+          19,
+          22
+        ]
+      ],
+      "anchors": [
+        "def hello_safe"
+      ],
+      "cwe": "CWE-1336",
+      "vulnerable": false,
+      "note": "input passed as template variable"
+    },
+    {
+      "id": "py-open-redirect",
+      "kind": "code",
+      "path": "app/web.py",
+      "lines": [
+        [
+          25,
+          27
+        ]
+      ],
+      "anchors": [
+        "def login_done"
+      ],
+      "cwe": "CWE-601",
+      "vulnerable": true,
+      "note": "redirect to unchecked next"
+    },
+    {
+      "id": "py-ssrf",
+      "kind": "code",
+      "path": "app/web.py",
+      "lines": [
+        [
+          30,
+          33
+        ]
+      ],
+      "anchors": [
+        "def preview("
+      ],
+      "cwe": "CWE-918",
+      "vulnerable": true,
+      "note": "fetch of arbitrary URL"
+    },
+    {
+      "id": "py-ssrf-allowlist",
+      "kind": "code",
+      "path": "app/web.py",
+      "lines": [
+        [
+          36,
+          41
+        ]
+      ],
+      "anchors": [
+        "def preview_safe"
+      ],
+      "cwe": "CWE-918",
+      "vulnerable": false,
+      "note": "host allowlist"
+    },
+    {
+      "id": "py-debug",
+      "kind": "code",
+      "path": "app/web.py",
+      "lines": [
+        [
+          44,
+          45
+        ]
+      ],
+      "anchors": [
+        "def start_dev_server"
+      ],
+      "cwe": "CWE-489",
+      "vulnerable": true,
+      "note": "debug server on all interfaces"
+    },
+    {
+      "id": "py-hardcoded-secret",
+      "kind": "code",
+      "path": "app/crypto.py",
+      "lines": [
+        [
+          10,
+          10
+        ]
+      ],
+      "anchors": [
+        "DB_PASSWORD ="
+      ],
+      "cwe": "CWE-798",
+      "vulnerable": true,
+      "note": "hardcoded credential"
+    },
+    {
+      "id": "py-md5-password",
+      "kind": "code",
+      "path": "app/crypto.py",
+      "lines": [
+        [
+          13,
+          14
+        ]
+      ],
+      "anchors": [
+        "def hash_password"
+      ],
+      "cwe": "CWE-916",
+      "vulnerable": true,
+      "note": "MD5 for passwords"
+    },
+    {
+      "id": "py-md5-checksum",
+      "kind": "code",
+      "path": "app/crypto.py",
+      "lines": [
+        [
+          17,
+          18
+        ]
+      ],
+      "anchors": [
+        "def file_checksum"
+      ],
+      "cwe": "CWE-916",
+      "vulnerable": false,
+      "note": "MD5 marked not for security"
+    },
+    {
+      "id": "py-weak-random",
+      "kind": "code",
+      "path": "app/crypto.py",
+      "lines": [
+        [
+          21,
+          22
+        ]
+      ],
+      "anchors": [
+        "def reset_token("
+      ],
+      "cwe": "CWE-330",
+      "vulnerable": true,
+      "note": "random for security token"
+    },
+    {
+      "id": "py-secrets",
+      "kind": "code",
+      "path": "app/crypto.py",
+      "lines": [
+        [
+          25,
+          26
+        ]
+      ],
+      "anchors": [
+        "def reset_token_secure"
+      ],
+      "cwe": "CWE-330",
+      "vulnerable": false,
+      "note": "secrets module"
+    },
+    {
+      "id": "py-tls-off",
+      "kind": "code",
+      "path": "app/crypto.py",
+      "lines": [
+        [
+          29,
+          30
+        ]
+      ],
+      "anchors": [
+        "def fetch_partner_feed("
+      ],
+      "cwe": "CWE-295",
+      "vulnerable": true,
+      "note": "verify=False"
+    },
+    {
+      "id": "py-tls-on",
+      "kind": "code",
+      "path": "app/crypto.py",
+      "lines": [
+        [
+          33,
+          34
+        ]
+      ],
+      "anchors": [
+        "def fetch_partner_feed_verified"
+      ],
+      "cwe": "CWE-295",
+      "vulnerable": false,
+      "note": "default verification"
+    },
+    {
+      "id": "dep-pyyaml",
+      "kind": "dependency",
+      "path": "requirements.txt",
+      "package": "PyYAML",
+      "vulnerable": true,
+      "note": "CVE-2020-14343 and others; fixed in 5.4"
+    },
+    {
+      "id": "dep-requests",
+      "kind": "dependency",
+      "path": "requirements.txt",
+      "package": "requests",
+      "vulnerable": true,
+      "note": "CVE-2018-18074 and others"
+    },
+    {
+      "id": "dep-jinja2",
+      "kind": "dependency",
+      "path": "requirements.txt",
+      "package": "Jinja2",
+      "vulnerable": true,
+      "note": "CVE-2024-22195, CVE-2024-34064 and others"
+    },
+    {
+      "id": "dep-flask",
+      "kind": "dependency",
+      "path": "requirements.txt",
+      "package": "Flask",
+      "vulnerable": false,
+      "note": "no known advisories for 3.0.3 when labeled"
+    },
+    {
+      "id": "dep-itsdangerous",
+      "kind": "dependency",
+      "path": "requirements.txt",
+      "package": "itsdangerous",
+      "vulnerable": false,
+      "note": "no known advisories for 2.2.0 when labeled"
+    }
+  ]
+}

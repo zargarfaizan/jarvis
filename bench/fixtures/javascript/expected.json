@@ -1,0 +1,406 @@
+{
+  "version": 1,
+  "labeled": "2026-12-12",
+  "description": "Ground truth for the javascript fixture app. Each code case covers one function (start_line..end_line). Labels describe the code, not any scanner's opinion. Dependency labels reflect advisories known on the labeled date.",
+  "cases": [
+    {
+      "id": "js-sqli-concat",
+      "kind": "code",
+      "path": "src/db.js",
+      "lines": [
+        [
+          6,
+          10
+        ]
+      ],
+      "anchors": [
+        "function getOrder("
+      ],
+      "cwe": "CWE-89",
+      "vulnerable": true,
+      "note": "concatenated SQL"
+    },
+    {
+      "id": "js-sqli-param",
+      "kind": "code",
+      "path": "src/db.js",
+      "lines": [
+        [
+          12,
+          16
+        ]
+      ],
+      "anchors": [
+        "function getOrderSafe"
+      ],
+      "cwe": "CWE-89",
+      "vulnerable": false,
+      "note": "placeholder"
+    },
+    {
+      "id": "js-cmdi-exec",
+      "kind": "code",
+      "path": "src/exec.js",
+      "lines": [
+        [
+          4,
+          8
+        ]
+      ],
+      "anchors": [
+        "function makeThumbnail("
+      ],
+      "cwe": "CWE-78",
+      "vulnerable": true,
+      "note": "exec with template string"
+    },
+    {
+      "id": "js-cmdi-execfile",
+      "kind": "code",
+      "path": "src/exec.js",
+      "lines": [
+        [
+          10,
+          14
+        ]
+      ],
+      "anchors": [
+        "function makeThumbnailSafe"
+      ],
+      "cwe": "CWE-78",
+      "vulnerable": false,
+      "note": "execFile with args"
+    },
+    {
+      "id": "js-eval",
+      "kind": "code",
+      "path": "src/exec.js",
+      "lines": [
+        [
+          16,
+          18
+        ]
+      ],
+      "anchors": [
+        "function calculate"
+      ],
+      "cwe": "CWE-95",
+      "vulnerable": true,
+      "note": "eval of body"
+    },
+    {
+      "id": "js-xss",
+      "kind": "code",
+      "path": "src/web.js",
+      "lines": [
+        [
+          17,
+          19
+        ]
+      ],
+      "anchors": [
+        "function greet("
+      ],
+      "cwe": "CWE-79",
+      "vulnerable": true,
+      "note": "unescaped HTML"
+    },
+    {
+      "id": "js-xss-escaped",
+      "kind": "code",
+      "path": "src/web.js",
+      "lines": [
+        [
+          21,
+          23
+        ]
+      ],
+      "anchors": [
+        "function greetSafe"
+      ],
+      "cwe": "CWE-79",
+      "vulnerable": false,
+      "note": "escaped HTML"
+    },
+    {
+      "id": "js-open-redirect",
+      "kind": "code",
+      "path": "src/web.js",
+      "lines": [
+        [
+          25,
+          27
+        ]
+      ],
+      "anchors": [
+        "function continueTo"
+      ],
+      "cwe": "CWE-601",
+      "vulnerable": true,
+      "note": "redirect to unchecked next"
+    },
+    {
+      "id": "js-path-traversal",
+      "kind": "code",
+      "path": "src/web.js",
+      "lines": [
+        [
+          29,
+          31
+        ]
+      ],
+      "anchors": [
+        "function download("
+      ],
+      "cwe": "CWE-22",
+      "vulnerable": true,
+      "note": "path.join with param"
+    },
+    {
+      "id": "js-sendfile-root",
+      "kind": "code",
+      "path": "src/web.js",
+      "lines": [
+        [
+          33,
+          35
+        ]
+      ],
+      "anchors": [
+        "function downloadSafe"
+      ],
+      "cwe": "CWE-22",
+      "vulnerable": false,
+      "note": "sendFile with root option"
+    },
+    {
+      "id": "ts-regex-injection",
+      "kind": "code",
+      "path": "src/search.ts",
+      "lines": [
+        [
+          9,
+          12
+        ]
+      ],
+      "anchors": [
+        "function searchProducts("
+      ],
+      "cwe": "CWE-1333",
+      "vulnerable": true,
+      "note": "RegExp from raw input"
+    },
+    {
+      "id": "ts-regex-escaped",
+      "kind": "code",
+      "path": "src/search.ts",
+      "lines": [
+        [
+          14,
+          18
+        ]
+      ],
+      "anchors": [
+        "function searchProductsSafe"
+      ],
+      "cwe": "CWE-1333",
+      "vulnerable": false,
+      "note": "escaped and length-capped"
+    },
+    {
+      "id": "ts-nosql-injection",
+      "kind": "code",
+      "path": "src/search.ts",
+      "lines": [
+        [
+          20,
+          23
+        ]
+      ],
+      "anchors": [
+        "function findAccount("
+      ],
+      "cwe": "CWE-943",
+      "vulnerable": true,
+      "note": "body object in query"
+    },
+    {
+      "id": "ts-nosql-string",
+      "kind": "code",
+      "path": "src/search.ts",
+      "lines": [
+        [
+          25,
+          28
+        ]
+      ],
+      "anchors": [
+        "function findAccountSafe"
+      ],
+      "cwe": "CWE-943",
+      "vulnerable": false,
+      "note": "coerced to string"
+    },
+    {
+      "id": "ts-hardcoded-secret",
+      "kind": "code",
+      "path": "src/auth.ts",
+      "lines": [
+        [
+          5,
+          5
+        ],
+        [
+          7,
+          9
+        ]
+      ],
+      "anchors": [
+        "const JWT_SECRET",
+        "function issueToken"
+      ],
+      "cwe": "CWE-798",
+      "vulnerable": true,
+      "note": "hardcoded signing key"
+    },
+    {
+      "id": "ts-jwt-decode",
+      "kind": "code",
+      "path": "src/auth.ts",
+      "lines": [
+        [
+          11,
+          14
+        ]
+      ],
+      "anchors": [
+        "function currentUser("
+      ],
+      "cwe": "CWE-347",
+      "vulnerable": true,
+      "note": "decode without verify"
+    },
+    {
+      "id": "ts-jwt-verify",
+      "kind": "code",
+      "path": "src/auth.ts",
+      "lines": [
+        [
+          16,
+          21
+        ]
+      ],
+      "anchors": [
+        "function currentUserVerified"
+      ],
+      "cwe": "CWE-347",
+      "vulnerable": false,
+      "note": "verify with pinned algorithm"
+    },
+    {
+      "id": "ts-weak-random",
+      "kind": "code",
+      "path": "src/auth.ts",
+      "lines": [
+        [
+          23,
+          25
+        ]
+      ],
+      "anchors": [
+        "function resetCode("
+      ],
+      "cwe": "CWE-330",
+      "vulnerable": true,
+      "note": "Math.random for reset code"
+    },
+    {
+      "id": "ts-crypto-random",
+      "kind": "code",
+      "path": "src/auth.ts",
+      "lines": [
+        [
+          27,
+          29
+        ]
+      ],
+      "anchors": [
+        "function resetCodeSecure"
+      ],
+      "cwe": "CWE-330",
+      "vulnerable": false,
+      "note": "crypto.randomBytes"
+    },
+    {
+      "id": "js-proto-pollution",
+      "kind": "code",
+      "path": "src/merge.js",
+      "lines": [
+        [
+          2,
+          11
+        ],
+        [
+          27,
+          30
+        ]
+      ],
+      "anchors": [
+        "function deepMerge(",
+        "function updatePreferences"
+      ],
+      "cwe": "CWE-1321",
+      "vulnerable": true,
+      "note": "unguarded recursive merge"
+    },
+    {
+      "id": "js-proto-guarded",
+      "kind": "code",
+      "path": "src/merge.js",
+      "lines": [
+        [
+          13,
+          25
+        ]
+      ],
+      "anchors": [
+        "function deepMergeSafe"
+      ],
+      "cwe": "CWE-1321",
+      "vulnerable": false,
+      "note": "blocks __proto__/constructor"
+    },
+    {
+      "id": "dep-lodash",
+      "kind": "dependency",
+      "path": "package-lock.json",
+      "package": "lodash",
+      "vulnerable": true,
+      "note": "CVE-2020-8203, CVE-2021-23337 and others"
+    },
+    {
+      "id": "dep-minimist",
+      "kind": "dependency",
+      "path": "package-lock.json",
+      "package": "minimist",
+      "vulnerable": true,
+      "note": "CVE-2020-7598, CVE-2021-44906"
+    },
+    {
+      "id": "dep-express",
+      "kind": "dependency",
+      "path": "package-lock.json",
+      "package": "express",
+      "vulnerable": true,
+      "note": "CVE-2024-29041, CVE-2024-43796"
+    },
+    {
+      "id": "dep-jsonwebtoken",
+      "kind": "dependency",
+      "path": "package-lock.json",
+      "package": "jsonwebtoken",
+      "vulnerable": false,
+      "note": "no known advisories for 9.0.2 when labeled"
+    }
+  ]
+}

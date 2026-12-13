@@ -186,6 +186,17 @@ Treat AI patches like a code review comment from someone who has only
 seen a few dozen lines: usually right about the risk, sometimes wrong
 about the fix. Settings are in the `[ai]` section of `jarvis.example.toml`.
 
+## Measuring accuracy
+
+`jarvis bench` scores Jarvis against small labeled apps with known
+vulnerabilities and safe look-alikes, and reports precision, recall,
+false positives, false negatives, scan time and memory. See
+[bench/README.md](bench/README.md).
+
+```bash
+jarvis bench run --name baseline
+```
+
 ## Configuration
 
 Optional. Copy `jarvis.example.toml` to `jarvis.toml`. The defaults are
