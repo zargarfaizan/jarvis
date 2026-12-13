@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import time
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -26,6 +27,7 @@ class ScannerStatus:
     findings: int = 0
     online: bool = False
     detail: str = ""
+    duration_s: float | None = None
 
 
 @dataclass
@@ -36,6 +38,8 @@ class ScanReport:
     lockfiles: list[str]
     statuses: list[ScannerStatus] = field(default_factory=list)
     findings: list[scanners.Finding] = field(default_factory=list)
+    scanner_versions: dict = field(default_factory=dict)
+    image_id: str | None = None
 
 
 def scan(repo: str, settings: Settings, gh: GitHub, log=print) -> ScanReport:
@@ -82,30 +86,40 @@ def run_scanners(name: str, src_dir: Path, scans_dir: Path, settings: Settings,
         log("      no supported languages or lockfiles found")
 
     scans_dir.mkdir(parents=True, exist_ok=True)
+    info = sandbox.image_info(runtime, settings.sandbox)
+    report.image_id, report.scanner_versions = info.id, info.versions or {}
+    for note in info.notes:
+        log(f"      note: {note}")
     log(f"{step} running {len(selected)} scanner(s) in {runtime} sandbox")
     for s in selected:
         mode = "online, dependency lookup only" if s.online else "offline"
         log(f"      {s.name} ({mode})")
         argv = s.argv(list(langs))
+        started = time.monotonic()
         res = sandbox.run(runtime, settings.sandbox, src_dir, scans_dir, argv,
-                          online=s.online)
+                          online=s.online,
+                          metrics_name=s.name if info.has_wrapper else None)
+        elapsed = round(time.monotonic() - started, 2)
         out_path = scans_dir / s.output
         if s.stdout_to_output:
             out_path.write_text(res.stdout, encoding="utf-8")
         if res.timed_out:
             report.statuses.append(ScannerStatus(s.name, "timed out",
-                                                 online=s.online))
+                                                 online=s.online,
+                                                 duration_s=elapsed))
             continue
         if res.returncode not in s.ok_codes:
             tail = (res.stderr or res.stdout).strip().splitlines()[-3:]
             report.statuses.append(ScannerStatus(
                 s.name, "failed", online=s.online,
-                detail=f"exit {res.returncode}: {' | '.join(tail)}"))
+                detail=f"exit {res.returncode}: {' | '.join(tail)}",
+                duration_s=elapsed))
             continue
         found = s.parse(out_path)
         report.findings.extend(found)
         report.statuses.append(ScannerStatus(s.name, "ok", len(found),
-                                             online=s.online))
+                                             online=s.online,
+                                             duration_s=elapsed))
 
     report.findings = scanners.rank(report.findings)
     (scans_dir / "summary.json").write_text(json.dumps(

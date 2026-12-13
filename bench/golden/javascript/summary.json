@@ -1,0 +1,267 @@
+{
+  "repo": "bench/javascript",
+  "commit": null,
+  "languages": {
+    "javascript": 4,
+    "typescript": 2
+  },
+  "lockfiles": [
+    "package-lock.json"
+  ],
+  "statuses": [
+    {
+      "name": "semgrep",
+      "status": "ok",
+      "findings": 16,
+      "online": false,
+      "detail": "",
+      "duration_s": 10.01
+    },
+    {
+      "name": "osv-scanner",
+      "status": "failed",
+      "findings": 0,
+      "online": true,
+      "detail": "not recorded: no network to osv.dev in the recording environment",
+      "duration_s": null
+    }
+  ],
+  "findings": [
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.express.security.injection.tainted-sql-string",
+      "severity": "ERROR",
+      "path": "src/db.js",
+      "line": 7,
+      "message": "Detected user input used to manually construct a SQL string. This is usually bad practice because manual construction could accidentally result in a SQL injection. An attacker could use a SQL injection to steal or modify contents of the database. Instead, use a parameterized query which is available by default in most database engines. Alternatively, consider using an object-relational mapper (ORM) such as Sequelize which will protect your queries.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://owasp.org/www-community/attacks/SQL_Injection"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.lang.security.detect-child-process",
+      "severity": "ERROR",
+      "path": "src/exec.js",
+      "line": 5,
+      "message": "Detected calls to child_process from a function argument `req`. This could lead to a command injection if the input is user controllable. Try to avoid calls to child_process, and if it is needed ensure user input is correctly sanitized or sandboxed.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://cheatsheetseries.owasp.org/cheatsheets/Nodejs_Security_Cheat_Sheet.html#do-not-use-dangerous-functions"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.lang.security.audit.code-string-concat",
+      "severity": "ERROR",
+      "path": "src/exec.js",
+      "line": 17,
+      "message": "Found data from an Express or Next web request flowing to `eval`. If this data is user-controllable this can lead to execution of arbitrary system commands in the context of your application process. Avoid `eval` whenever possible.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/eval",
+          "https://nodejs.org/api/child_process.html#child_processexeccommand-options-callback",
+          "https://www.stackhawk.com/blog/nodejs-command-injection-examples-and-prevention/"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.jsonwebtoken.security.hardcoded-jwt-secret",
+      "severity": "WARNING",
+      "path": "src/auth.ts",
+      "line": 8,
+      "message": "A hard-coded credential was detected. It is not recommended to store credentials in source-code, as this risks secrets being leaked and used by either an internal or external malicious adversary. It is recommended to use environment variables to securely provide credentials or retrieve credentials from a secure vault or HSM (Hardware Security Module).",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.browser.security.eval-detected",
+      "severity": "WARNING",
+      "path": "src/exec.js",
+      "line": 17,
+      "message": "Detected the use of eval(). eval() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://owasp.org/Top10/A03_2021-Injection"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.lang.security.audit.detect-non-literal-regexp",
+      "severity": "WARNING",
+      "path": "src/search.ts",
+      "line": 10,
+      "message": "RegExp() called with a `req` function argument, this might allow an attacker to cause a Regular Expression Denial-of-Service (ReDoS) within your application as RegExP blocks the main thread. For this reason, it is recommended to use hardcoded regexes instead. If your regex is run on user-controlled input, consider performing input validation or use a regex checking/sanitization library such as https://www.npmjs.com/package/recheck to verify that the regex does not appear vulnerable to ReDoS.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.lang.security.audit.detect-non-literal-regexp",
+      "severity": "WARNING",
+      "path": "src/search.ts",
+      "line": 16,
+      "message": "RegExp() called with a `req` function argument, this might allow an attacker to cause a Regular Expression Denial-of-Service (ReDoS) within your application as RegExP blocks the main thread. For this reason, it is recommended to use hardcoded regexes instead. If your regex is run on user-controlled input, consider performing input validation or use a regex checking/sanitization library such as https://www.npmjs.com/package/recheck to verify that the regex does not appear vulnerable to ReDoS.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.express.security.injection.raw-html-format",
+      "severity": "WARNING",
+      "path": "src/web.js",
+      "line": 18,
+      "message": "User data flows into the host portion of this manually-constructed HTML. This can introduce a Cross-Site-Scripting (XSS) vulnerability if this comes from user-provided input. Consider using a sanitization library such as DOMPurify to sanitize the HTML within.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.express.security.audit.xss.direct-response-write",
+      "severity": "WARNING",
+      "path": "src/web.js",
+      "line": 18,
+      "message": "Detected directly writing to a Response object from user-defined input. This bypasses any HTML escaping and may expose your application to a Cross-Site-scripting (XSS) vulnerability. Instead, use 'resp.render()' to render safely escaped HTML.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.express.security.injection.raw-html-format",
+      "severity": "WARNING",
+      "path": "src/web.js",
+      "line": 22,
+      "message": "User data flows into the host portion of this manually-constructed HTML. This can introduce a Cross-Site-Scripting (XSS) vulnerability if this comes from user-provided input. Consider using a sanitization library such as DOMPurify to sanitize the HTML within.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.express.security.audit.xss.direct-response-write",
+      "severity": "WARNING",
+      "path": "src/web.js",
+      "line": 22,
+      "message": "Detected directly writing to a Response object from user-defined input. This bypasses any HTML escaping and may expose your application to a Cross-Site-scripting (XSS) vulnerability. Instead, use 'resp.render()' to render safely escaped HTML.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.express.security.audit.express-open-redirect",
+      "severity": "WARNING",
+      "path": "src/web.js",
+      "line": 26,
+      "message": "The application redirects to a URL specified by user-supplied input `req` that is not validated. This could redirect users to malicious locations. Consider using an allow-list approach to validate URLs, or warn users they are being redirected to a third-party website.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.express.security.audit.express-res-sendfile",
+      "severity": "WARNING",
+      "path": "src/web.js",
+      "line": 30,
+      "message": "The application processes user-input, this is passed to res.sendFile which can allow an attacker to arbitrarily read files on the system through path traversal. It is recommended to perform input validation in addition to canonicalizing the path. This allows you to validate the path against the intended directory it should be accessing.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.express.security.audit.express-path-join-resolve-traversal",
+      "severity": "WARNING",
+      "path": "src/web.js",
+      "line": 30,
+      "message": "Possible writing outside of the destination, make sure that the target path is nested in the intended destination",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://owasp.org/www-community/attacks/Path_Traversal"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.lang.security.audit.path-traversal.path-join-resolve-traversal",
+      "severity": "WARNING",
+      "path": "src/web.js",
+      "line": 30,
+      "message": "Detected possible user input going into a `path.join` or `path.resolve` function. This could possibly lead to a path traversal vulnerability,  where the attacker can access arbitrary files stored in the file system. Instead, be sure to sanitize or validate user input first.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://owasp.org/www-community/attacks/Path_Traversal"
+        ]
+      }
+    },
+    {
+      "tool": "semgrep",
+      "rule": "rules.javascript.express.security.audit.express-check-csurf-middleware-usage",
+      "severity": "INFO",
+      "path": "src/web.js",
+      "line": 5,
+      "message": "A CSRF middleware was not detected in your express application. Ensure you are either using one such as `csurf` or `csrf` (see rule references) and/or you are properly doing CSRF validation in your routes with a token or cookies.",
+      "fix": "",
+      "extra": {
+        "references": [
+          "https://www.npmjs.com/package/csurf",
+          "https://www.npmjs.com/package/csrf",
+          "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html"
+        ]
+      }
+    }
+  ],
+  "scanner_versions": {
+    "semgrep": "1.189.0",
+    "bandit": "1.9.4",
+    "flawfinder": "2.0.20",
+    "osv-scanner": "2.0.0",
+    "semgrep-rules": "8eb1ac1eaf0926a8b0434a68552f74edcda40db4"
+  },
+  "image_id": null
+}

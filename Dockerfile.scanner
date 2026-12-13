@@ -29,6 +29,7 @@ RUN curl -fsSL -o /usr/local/bin/osv-scanner \
 # at scan time. Only security rules (YAML) for supported languages are
 # kept; style and best-practice rules are dropped as noise.
 RUN git clone --depth 1 https://github.com/semgrep/semgrep-rules /tmp/rules \
+ && git -C /tmp/rules rev-parse HEAD > /tmp/rules-commit \
  && mkdir /rules \
  && for d in python javascript typescript go rust java kotlin ruby php c csharp; do \
       [ -d "/tmp/rules/$d" ] && cp -r "/tmp/rules/$d" "/rules/$d"; \
@@ -39,6 +40,24 @@ RUN git clone --depth 1 https://github.com/semgrep/semgrep-rules /tmp/rules \
  && rm -rf /tmp/rules \
  && chmod -R a+rX /rules \
  && apt-get purge -y git curl && apt-get autoremove -y
+
+# Record exact tool and rule versions, so every result can say what
+# produced it and cached results can be invalidated when they change.
+RUN mkdir -p /etc/jarvis \
+ && python3 -c 'import json, subprocess; \
+v = lambda *c: subprocess.run(c, capture_output=True, text=True).stdout.strip().splitlines()[0]; \
+json.dump({"semgrep": v("semgrep", "--version"), \
+           "bandit": v("bandit", "--version").split()[1], \
+           "flawfinder": v("flawfinder", "--version"), \
+           "osv-scanner": v("osv-scanner", "--version").split()[-1], \
+           "semgrep-rules": open("/tmp/rules-commit").read().strip()}, \
+          open("/etc/jarvis/versions.json", "w"), indent=2)' \
+ && rm -f /tmp/rules-commit
+
+# Runs a scanner, then records its peak memory and CPU time from the
+# container's own cgroup (cgroup v2). Exit code is passed through.
+COPY scanner/jarvis-run /usr/local/bin/jarvis-run
+RUN chmod 0755 /usr/local/bin/jarvis-run
 
 RUN useradd --create-home --uid 10001 scanner
 USER scanner

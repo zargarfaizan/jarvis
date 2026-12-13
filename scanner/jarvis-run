@@ -1,0 +1,30 @@
+#!/bin/sh
+# Usage: jarvis-run NAME COMMAND [ARGS...]
+# Runs COMMAND, then writes /out/NAME.metrics.json (or $JARVIS_METRICS_DIR) with the container's peak
+# memory and CPU time from cgroup v2. Exits with COMMAND's exit code. If the
+# counters aren't available (cgroup v1), the values are null.
+name="$1"
+shift
+"$@"
+rc=$?
+python3 - "$name" "${JARVIS_METRICS_DIR:-/out}" <<'PY' || true
+import json, sys
+def read(path):
+    try:
+        with open(path) as fh:
+            return fh.read()
+    except OSError:
+        return None
+peak = read("/sys/fs/cgroup/memory.peak")
+cpu = None
+stat = read("/sys/fs/cgroup/cpu.stat")
+if stat:
+    for line in stat.splitlines():
+        key, _, value = line.partition(" ")
+        if key == "usage_usec":
+            cpu = round(int(value) / 1e6, 3)
+with open(f"{sys.argv[2]}/{sys.argv[1]}.metrics.json", "w") as fh:
+    json.dump({"peak_memory_bytes": int(peak) if peak and peak.strip().isdigit() else None,
+               "cpu_seconds": cpu}, fh)
+PY
+exit "$rc"

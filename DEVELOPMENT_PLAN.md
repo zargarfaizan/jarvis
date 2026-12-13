@@ -233,17 +233,19 @@ Each milestone lists tasks, tests and measurable acceptance criteria.
 ### M1 Foundation: measurable, trustworthy findings
 
 Tasks
-- [ ] `jarvis bench`: scores scanner output against a labeled ground-truth
+- [x] `jarvis bench`: scores scanner output against a labeled ground-truth
       file. Reports true positives, false positives, false negatives,
       precision, recall, F1, duplicate rate, per CWE and overall, plus wall
       time, peak memory and CPU time of each scanner container (from the
       container runtime's stats).
-- [ ] Labeled fixture corpus: small Python and JavaScript/TypeScript apps
+- [x] Labeled fixture corpus: small Python and JavaScript/TypeScript apps
       with known vulnerabilities **and** safe look-alikes (parameterized SQL,
       escaped output, `shell=False`, safe YAML). At least 40 labeled cases.
       Recorded scanner outputs stored as golden files so CI can score
       without Docker.
-- [ ] Owner records the baseline of the current version (section 10).
+- [ ] Owner records the baseline of the current version with real
+      containers, including dependency cases and resource use (section 10).
+      A code-only baseline from recorded output is in `bench/README.md`.
 - [ ] `findings.py`: pydantic `Finding` with id, fingerprint, repo, commit,
       scanner name and version, path, line range, CWE, category, severity,
       confidence, evidence (code excerpt and scanner message), source
@@ -257,7 +259,9 @@ Tasks
 - [ ] Fingerprint from path, CWE and normalized matched code, so it survives
       edits elsewhere in the file.
 - [ ] Cross-scanner dedup into one finding listing every scanner that saw it.
-- [ ] Scanner version capture at `jarvis setup`, stored with results.
+- [x] Scanner version capture: tool and rule versions baked into the image
+      at build, read at the start of each run and stored in `summary.json`
+      with the image id.
 - [ ] `redact.py`, applied to every report and AI request.
 - [ ] `jarvis doctor`: checks Python, Git, container runtime, scanner image
       and versions, workdir permissions, GitHub token, and (read-only)
@@ -541,9 +545,13 @@ git pull && pip install -e ".[dev]"
 jarvis setup
 
 # Baseline: after the first M1 pull request (benchmark harness and
-# fixtures) and before the ones that change ranking or labeling
-jarvis audit bench/fixtures/python -o bench/out/baseline-python
-jarvis bench bench/out/baseline-python bench/fixtures/python/expected.json
+# fixtures) and before the ones that change ranking or labeling.
+# Rebuild the image first: it now records versions and resource use.
+jarvis setup
+jarvis bench run --name baseline
+# Later, after a change:
+jarvis bench run --name after
+jarvis bench compare bench/out/baseline/results.json bench/out/after/results.json
 ```
 
 Commands for each milestone are added here as they land.
@@ -553,5 +561,6 @@ Commands for each milestone are added here as they land.
 | Date | Milestone | Notes |
 |:--|:--|:--|
 | 2026-12-12 | M0 | Repository review and plan. |
+| 2026-12-12 | M1 (1 of 2) | Benchmark harness, 61-case labeled corpus, golden scanner output, resource and version capture. Code-only baseline from recorded output: precision 77.4%, recall 82.8%, Python duplicate rate 53.3% (`bench/README.md`). Not verified here: container runs, resource numbers, dependency cases. |
 | 2026-12-12 | M0 | Added R12 to R20: two-stage review, outcome labels, modes, doctor and init, developer reports, usage tracking. |
 | 2026-12-12 | M0 | Added R1 to R11, subscription-only auth checks, usage-limit pause and resume, multi-user rules, hostile-repo tests, and acceptance criteria per milestone. |

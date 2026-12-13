@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
 
-from jarvis import (__version__, ai, audit, config, discover, fixes, pipeline,
-                    sandbox, scope, workspace)
+from jarvis import (__version__, ai, audit, bench, config, discover, fixes,
+                    pipeline, sandbox, scope, workspace)
 from jarvis.github import GitHub, GitHubError, parse_repo
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -133,6 +134,47 @@ def cmd_audit(args, settings) -> int:
     return audit.EXIT_GATE_FAILED if blocked else 0
 
 
+def _write_bench(result: dict, out: Path | None, md) -> None:
+    text = md(result)
+    print(text)
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        out.with_suffix(".md").write_text(text, encoding="utf-8")
+        print(f"saved {out} and {out.with_suffix('.md')}")
+
+
+def cmd_bench_score(args, settings) -> int:
+    result = bench.score_results(Path(args.results), Path(args.expected))
+    _write_bench(result, Path(args.json) if args.json else None, bench.to_markdown)
+    return 0
+
+
+def cmd_bench_run(args, settings) -> int:
+    out_dir = Path(args.output) / args.name
+
+    def scan_one(app: Path, app_out: Path) -> None:
+        audit.audit(app, settings, app_out)
+
+    result = bench.run_corpus(Path(args.corpus), out_dir, scan_one)
+    result["name"] = args.name
+    _write_bench(result, out_dir / "results.json", bench.to_markdown)
+    return 0
+
+
+def cmd_bench_compare(args, settings) -> int:
+    def load(path):
+        try:
+            return json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            raise bench.BenchError(f"cannot read {path}: {e}") from None
+
+    cmp = bench.compare(load(args.before), load(args.after))
+    print(bench.compare_markdown(cmp))
+    # Exit 1 when recall dropped, so CI or a script can treat it as a failure.
+    return 1 if cmp["recall_dropped"] else 0
+
+
 def cmd_clean(args, settings) -> int:
     repo = parse_repo(args.repo)
     tdir = workspace.target_dir(settings.workdir, repo)
@@ -196,6 +238,29 @@ def build_parser() -> argparse.ArgumentParser:
                         "(default: [ai] max_findings, 10)")
     s.set_defaults(func=cmd_audit)
 
+    s = sub.add_parser("bench", help="measure accuracy and resource use "
+                                     "against labeled fixtures")
+    bsub = s.add_subparsers(dest="bench_command", required=True)
+    b = bsub.add_parser("run", help="scan every fixture app and score it "
+                                    "(needs Docker or Podman)")
+    b.add_argument("--corpus", default="bench/fixtures",
+                   help="folder of fixture apps, each with expected.json")
+    b.add_argument("--name", default="run",
+                   help="name for this run, e.g. baseline (default: run)")
+    b.add_argument("-o", "--output", default="bench/out",
+                   help="where results go (default: bench/out)")
+    b.set_defaults(func=cmd_bench_run)
+    b = bsub.add_parser("score", help="score existing results; no scanning")
+    b.add_argument("results", help="audit output folder, scans folder or summary.json")
+    b.add_argument("expected", help="ground-truth expected.json")
+    b.add_argument("--json", metavar="FILE", help="also save the result as JSON")
+    b.set_defaults(func=cmd_bench_score)
+    b = bsub.add_parser("compare", help="compare two saved results; exits 1 "
+                                        "if recall dropped")
+    b.add_argument("before")
+    b.add_argument("after")
+    b.set_defaults(func=cmd_bench_compare)
+
     s = sub.add_parser("clean", help="delete a target's clone and scan output")
     s.add_argument("repo", help="owner/repo or GitHub URL")
     s.set_defaults(func=cmd_clean)
@@ -208,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
         settings = config.load(Path(args.config) if args.config else None)
         return args.func(args, settings)
     except (ValueError, GitHubError, sandbox.SandboxError, audit.AuditError,
-            ai.AIError, RuntimeError) as e:
+            ai.AIError, bench.BenchError, RuntimeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
