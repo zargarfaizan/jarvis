@@ -246,29 +246,29 @@ Tasks
 - [ ] Owner records the baseline of the current version with real
       containers, including dependency cases and resource use (section 10).
       A code-only baseline from recorded output is in `bench/README.md`.
-- [ ] `findings.py`: pydantic `Finding` with id, fingerprint, repo, commit,
+- [x] `findings.py`: pydantic `Finding` with id, fingerprint, repo, commit,
       scanner name and version, path, line range, CWE, category, severity,
       confidence, evidence (code excerpt and scanner message), source
       references (rule URL, CWE link, advisory), potential impact,
       remediation, outcome (R14) and human status. Impact and remediation
       start from deterministic sources (CWE reference data, rule metadata,
       the existing fix suggestions) and are labeled as such.
-- [ ] Normalization keeps Semgrep `confidence`/`cwe`/`owasp` and Bandit
+- [x] Normalization keeps Semgrep `confidence`/`cwe`/`owasp` and Bandit
       `issue_confidence`/`issue_cwe`. Ranking by severity and confidence;
       visibility unchanged (D2).
-- [ ] Fingerprint from path, CWE and normalized matched code, so it survives
+- [x] Fingerprint from path, CWE and normalized matched code, so it survives
       edits elsewhere in the file.
-- [ ] Cross-scanner dedup into one finding listing every scanner that saw it.
+- [x] Cross-scanner dedup into one finding listing every scanner that saw it.
 - [x] Scanner version capture: tool and rule versions baked into the image
       at build, read at the start of each run and stored in `summary.json`
       with the image id.
-- [ ] `redact.py`, applied to every report and AI request.
-- [ ] `jarvis doctor`: checks Python, Git, container runtime, scanner image
+- [x] `redact.py`, applied to every report and AI request.
+- [x] `jarvis doctor`: checks Python, Git, container runtime, scanner image
       and versions, workdir permissions, GitHub token, and (read-only)
       Claude Code presence and auth method. One line per check with a fix
       hint; exit code 0 only if required checks pass. Missing Claude is a
       warning, not a failure.
-- [ ] Clear errors: one exception type per failure kind, each printed as
+- [x] Clear errors: one exception type per failure kind, each printed as
       "what happened" plus "how to fix it", no Python traceback unless
       `--debug`.
 
@@ -561,6 +561,7 @@ Commands for each milestone are added here as they land.
 | Date | Milestone | Notes |
 |:--|:--|:--|
 | 2026-12-12 | M0 | Repository review and plan. |
+| 2026-12-12 | M1 (2 of 2) | Findings model with R12 fields, CWE families, merging, fingerprints, redaction, `doctor`, error hints. On recorded output: Python duplicate rate 53.3% → 22.2%, JS 33.3% → 0%; recall, precision and every case outcome unchanged; 63 of 63 observations kept as evidence; 0 fixture secrets in any output. Remaining Python duplicates are different-family pairs (Bandit maps `eval` to CWE-78 and Flask debug to CWE-94; build-vs-execute SQL on adjacent lines). |
 | 2026-12-12 | M1 (1 of 2) | Benchmark harness, 61-case labeled corpus, golden scanner output, resource and version capture. Code-only baseline from recorded output: precision 77.4%, recall 82.8%, Python duplicate rate 53.3% (`bench/README.md`). Not verified here: container runs, resource numbers, dependency cases. |
 | 2026-12-12 | M0 | Added R12 to R20: two-stage review, outcome labels, modes, doctor and init, developer reports, usage tracking. |
 | 2026-12-12 | M0 | Added R1 to R11, subscription-only auth checks, usage-limit pause and resume, multi-user rules, hostile-repo tests, and acceptance criteria per milestone. |

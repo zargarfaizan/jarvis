@@ -121,15 +121,19 @@ def parse_semgrep(path: Path) -> list[Finding]:
     for r in data.get("results", []):
         extra = r.get("extra", {})
         start, end = r.get("start") or {}, r.get("end") or {}
-        meta = {}
-        # Rules with an `fix:` key come with a ready replacement for the
+        md = extra.get("metadata") or {}
+        meta = {"end_line": end.get("line"),
+                "confidence": md.get("confidence"),
+                "cwe": md.get("cwe"),
+                "owasp": md.get("owasp"),
+                "rule_url": md.get("source") or md.get("shortlink")}
+        # Rules with a `fix:` key come with a ready replacement for the
         # matched code, with metavariables already filled in.
         if isinstance(extra.get("fix"), str):
-            meta = {"autofix": extra["fix"],
-                    "start_offset": start.get("offset"),
-                    "end_offset": end.get("offset"),
-                    "end_line": end.get("line")}
-        refs = ((extra.get("metadata") or {}).get("references") or [])
+            meta.update({"autofix": extra["fix"],
+                         "start_offset": start.get("offset"),
+                         "end_offset": end.get("offset")})
+        refs = md.get("references") or []
         if refs:
             meta["references"] = [str(u) for u in refs[:3]]
         out.append(Finding("semgrep", r.get("check_id", "?"),
@@ -137,7 +141,7 @@ def parse_semgrep(path: Path) -> list[Finding]:
                            _strip(r.get("path", "")),
                            start.get("line"),
                            (extra.get("message") or "").strip(),
-                           extra=meta))
+                           extra={k: v for k, v in meta.items() if v is not None}))
     return out
 
 
@@ -148,7 +152,10 @@ def parse_bandit(path: Path) -> list[Finding]:
                     _strip(r.get("filename", "")), r.get("line_number"),
                     r.get("issue_text", ""),
                     extra={"test_id": r.get("test_id"),
-                           "more_info": r.get("more_info")})
+                           "more_info": r.get("more_info"),
+                           "confidence": r.get("issue_confidence"),
+                           "cwe": (r.get("issue_cwe") or {}).get("id"),
+                           "end_line": (r.get("line_range") or [None])[-1]})
             for r in data.get("results", [])]
 
 
@@ -180,6 +187,11 @@ def parse_osv(path: Path) -> list[Finding]:
         source = _strip((res.get("source") or {}).get("path", ""))
         for pkg in res.get("packages", []):
             info = pkg.get("package", {})
+            # osv-scanner groups aliases of one issue and gives a CVSS score
+            group_score = {}
+            for g in pkg.get("groups", []) or []:
+                for gid in g.get("ids", []) or []:
+                    group_score[gid] = g.get("max_severity")
             for v in pkg.get("vulnerabilities", []):
                 aliases = [a for a in v.get("aliases", []) if a.startswith("CVE-")]
                 vid = v.get("id", "?")
@@ -191,7 +203,12 @@ def parse_osv(path: Path) -> list[Finding]:
                     extra={"ecosystem": info.get("ecosystem"),
                            "name": info.get("name"),
                            "version": info.get("version"),
-                           "fixed": _fixed_versions(v, info)}))
+                           "fixed": _fixed_versions(v, info),
+                           "advisory": vid,
+                           "aliases": v.get("aliases", []),
+                           "advisory_severity": (v.get("database_specific") or {})
+                           .get("severity"),
+                           "cvss": group_score.get(vid)}))
     return out
 
 

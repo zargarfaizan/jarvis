@@ -9,7 +9,8 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from jarvis import fixes, sandbox, scanners, scope, workspace
+from jarvis import cwe, findings, fixes, sandbox, scanners, scope, workspace
+from jarvis.redact import redact
 from jarvis.config import Settings
 from jarvis.github import GitHub
 
@@ -40,6 +41,7 @@ class ScanReport:
     findings: list[scanners.Finding] = field(default_factory=list)
     scanner_versions: dict = field(default_factory=dict)
     image_id: str | None = None
+    issues: list = field(default_factory=list)   # findings.Issue, merged
 
 
 def scan(repo: str, settings: Settings, gh: GitHub, log=print) -> ScanReport:
@@ -122,10 +124,22 @@ def run_scanners(name: str, src_dir: Path, scans_dir: Path, settings: Settings,
                                              duration_s=elapsed))
 
     report.findings = scanners.rank(report.findings)
-    (scans_dir / "summary.json").write_text(json.dumps(
-        {**asdict(report), "findings": [asdict(f) for f in report.findings]},
-        indent=2), encoding="utf-8")
+    fixes.suggest(src_dir, report.findings)           # fills Finding.fix
+    report.issues = findings.normalize(report.findings, src_dir, name,
+                                       report.commit, report.scanner_versions)
+    write_summary(scans_dir / "summary.json", report)
     return report
+
+
+def write_summary(path: Path, report: ScanReport) -> None:
+    data = asdict(report)
+    data["findings"] = [asdict(f) for f in report.findings]
+    for f in data["findings"]:
+        f["message"] = redact(f["message"])
+    data["issues"] = [i.model_dump(mode="json") for i in report.issues]
+    data["issue_model_version"] = findings.MODEL_VERSION
+    data["cwe_reference_version"] = cwe.VERSION
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def write_notes(path: Path, report: ScanReport, result: scope.ScopeResult,
@@ -159,7 +173,7 @@ def write_notes(path: Path, report: ScanReport, result: scope.ScopeResult,
         lines.append("No findings.")
     for f in report.findings[:top]:
         where = f"{f.path}:{f.line}" if f.line else f.path
-        msg = " ".join(f.message.split())[:200]
+        msg = redact(" ".join(f.message.split()))[:200]
         lines.append(f"- **{f.severity}** `{f.rule}` ({f.tool}) at `{where}`: {msg}")
         if f.fix:
             lines.append(f"  - Suggested fix: {f.fix}")

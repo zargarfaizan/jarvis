@@ -8,9 +8,10 @@ import os
 import sys
 from pathlib import Path
 
-from jarvis import (__version__, ai, audit, bench, config, discover, fixes,
-                    pipeline, sandbox, scope, workspace)
-from jarvis.github import GitHub, GitHubError, parse_repo
+from jarvis import (__version__, ai, audit, bench, config, discover, doctor,
+                    fixes, pipeline, sandbox, scope, workspace)
+from jarvis.errors import JarvisError
+from jarvis.github import GitHub, parse_repo
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -145,7 +146,8 @@ def _write_bench(result: dict, out: Path | None, md) -> None:
 
 
 def cmd_bench_score(args, settings) -> int:
-    result = bench.score_results(Path(args.results), Path(args.expected))
+    result = bench.score_results(Path(args.results), Path(args.expected),
+                                 args.layer)
     _write_bench(result, Path(args.json) if args.json else None, bench.to_markdown)
     return 0
 
@@ -156,7 +158,8 @@ def cmd_bench_run(args, settings) -> int:
     def scan_one(app: Path, app_out: Path) -> None:
         audit.audit(app, settings, app_out)
 
-    result = bench.run_corpus(Path(args.corpus), out_dir, scan_one)
+    result = bench.run_corpus(Path(args.corpus), out_dir, scan_one,
+                              layer=args.layer)
     result["name"] = args.name
     _write_bench(result, out_dir / "results.json", bench.to_markdown)
     return 0
@@ -175,6 +178,12 @@ def cmd_bench_compare(args, settings) -> int:
     return 1 if cmp["recall_dropped"] else 0
 
 
+def cmd_doctor(args, settings) -> int:
+    checks = doctor.run(settings)
+    print(doctor.render(checks))
+    return doctor.exit_code(checks)
+
+
 def cmd_clean(args, settings) -> int:
     repo = parse_repo(args.repo)
     tdir = workspace.target_dir(settings.workdir, repo)
@@ -190,6 +199,8 @@ def build_parser() -> argparse.ArgumentParser:
                     "public open-source projects, plus `audit` for your own code.")
     p.add_argument("--version", action="version", version=f"jarvis {__version__}")
     p.add_argument("-c", "--config", help="path to jarvis.toml")
+    p.add_argument("--debug", action="store_true",
+                   help="show full error details (Python traceback)")
     sub = p.add_subparsers(dest="command", required=True)
 
     s = sub.add_parser("setup", help="build the sandboxed scanner image")
@@ -249,17 +260,26 @@ def build_parser() -> argparse.ArgumentParser:
                    help="name for this run, e.g. baseline (default: run)")
     b.add_argument("-o", "--output", default="bench/out",
                    help="where results go (default: bench/out)")
+    b.add_argument("--layer", choices=bench.LAYERS,
+                   help="raw scanner output or merged issues (default: issues)")
     b.set_defaults(func=cmd_bench_run)
     b = bsub.add_parser("score", help="score existing results; no scanning")
     b.add_argument("results", help="audit output folder, scans folder or summary.json")
     b.add_argument("expected", help="ground-truth expected.json")
     b.add_argument("--json", metavar="FILE", help="also save the result as JSON")
+    b.add_argument("--layer", choices=bench.LAYERS,
+                   help="raw scanner output or merged issues (default: issues "
+                        "when present)")
     b.set_defaults(func=cmd_bench_score)
     b = bsub.add_parser("compare", help="compare two saved results; exits 1 "
                                         "if recall dropped")
     b.add_argument("before")
     b.add_argument("after")
     b.set_defaults(func=cmd_bench_compare)
+
+    s = sub.add_parser("doctor", help="check that everything Jarvis needs is "
+                                      "installed and working")
+    s.set_defaults(func=cmd_doctor)
 
     s = sub.add_parser("clean", help="delete a target's clone and scan output")
     s.add_argument("repo", help="owner/repo or GitHub URL")
@@ -270,11 +290,20 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        settings = config.load(Path(args.config) if args.config else None)
+        try:
+            settings = config.load(Path(args.config) if args.config else None)
+        except (ValueError, OSError) as e:
+            raise JarvisError(f"config: {e}", "check jarvis.toml against "
+                              "jarvis.example.toml") from e
         return args.func(args, settings)
-    except (ValueError, GitHubError, sandbox.SandboxError, audit.AuditError,
-            ai.AIError, bench.BenchError, RuntimeError) as e:
+    except (JarvisError, ValueError, RuntimeError) as e:
+        if getattr(args, "debug", False):
+            raise
         print(f"error: {e}", file=sys.stderr)
+        hint = getattr(e, "hint", None)
+        if hint:
+            print(f"  fix: {hint}", file=sys.stderr)
+        print("  (run with --debug for details)", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         return 130

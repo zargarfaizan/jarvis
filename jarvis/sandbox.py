@@ -21,9 +21,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from jarvis.config import SandboxSettings
+from jarvis.errors import JarvisError
 
 
-class SandboxError(RuntimeError):
+class SandboxError(JarvisError):
     pass
 
 
@@ -61,9 +62,9 @@ def detect_runtime(preference: str = "auto") -> str:
         if ok:
             return name
     raise SandboxError(
-        "no working container runtime found. Install Docker or Podman and "
-        "make sure it is running. Jarvis does not run scanners on your "
-        "machine directly.")
+        "no working container runtime found",
+        "install Docker or Podman and make sure it is running (Jarvis never "
+        "runs scanners directly on your machine); `jarvis doctor` shows details")
 
 
 def build_command(runtime: str, settings: SandboxSettings, src: Path,
@@ -143,4 +144,6 @@ def build_image(runtime: str, image: str, context: Path) -> None:
     p = subprocess.run([runtime, "build", "-t", image, "-f",
                         str(context / "Dockerfile.scanner"), str(context)])
     if p.returncode != 0:
-        raise SandboxError(f"building {image} failed")
+        raise SandboxError(f"building {image} failed",
+                           "check the build output above; a network problem "
+                           "while downloading tools is the usual cause")

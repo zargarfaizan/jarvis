@@ -38,10 +38,12 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from jarvis.errors import JarvisError
+
 SCHEMA_VERSION = 1
 
 
-class BenchError(RuntimeError):
+class BenchError(JarvisError):
     pass
 
 
@@ -76,7 +78,9 @@ def find_summary(results: Path) -> Path:
                       results / "scans" / "summary.json"):
         if candidate.is_file():
             return candidate
-    raise BenchError(f"no summary.json found at {results}")
+    raise BenchError(f"no summary.json found at {results}",
+                     "point at an audit output folder (default .jarvis), its "
+                     "scans folder, or a summary.json")
 
 
 def load_summary(results: Path) -> dict:
@@ -102,7 +106,32 @@ def _package(f: dict) -> str:
 
 
 def is_dependency(f: dict) -> bool:
-    return f.get("tool") == "osv-scanner"
+    return f.get("tool") == "osv-scanner" or f.get("kind") == "dependency"
+
+
+# What gets scored. "raw" is every scanner observation as reported;
+# "issues" is after normalization and merging (jarvis.findings). AI review
+# adds a third layer in M4, scored separately so its effect is visible.
+LAYERS = ("raw", "issues")
+
+
+def observations(summary: dict, layer: str | None = None) -> tuple[str, list[dict]]:
+    """The items to score, as uniform dicts, and the layer they came from."""
+    if layer is None:
+        layer = "issues" if summary.get("issues") is not None else "raw"
+    if layer not in LAYERS:
+        raise BenchError(f"unknown layer {layer!r}; use one of {', '.join(LAYERS)}")
+    if layer == "raw":
+        return layer, list(summary.get("findings") or [])
+    if summary.get("issues") is None:
+        raise BenchError("these results have no merged issues (made by an older "
+                         "Jarvis); score them with --layer raw")
+    return layer, [{"tool": "+".join(i.get("scanners") or []),
+                    "tools": i.get("scanners") or [],
+                    "kind": i.get("kind"), "path": i.get("path"),
+                    "line": i.get("start_line"), "rule": i.get("title"),
+                    "extra": {"name": i.get("package")}}
+                   for i in summary["issues"]]
 
 
 # --- scoring -------------------------------------------------------------
@@ -171,8 +200,8 @@ def assessed_kinds(summary: dict) -> set[str]:
     return {k for k, tools in COVERING.items() if ok & tools}
 
 
-def score(summary: dict, expected: dict) -> dict:
-    findings = summary.get("findings") or []
+def score(summary: dict, expected: dict, layer: str | None = None) -> dict:
+    layer, findings = observations(summary, layer)
     cases = expected["cases"]
     assessed = assessed_kinds(summary)
     not_assessed = []
@@ -200,7 +229,8 @@ def score(summary: dict, expected: dict) -> dict:
         if case.get("cwe"):
             by_cwe[case["cwe"]].add(outcome)
         if outcome == "tp":
-            for t in tools:
+            for t in sorted({t for i in hits
+                             for t in (findings[i].get("tools") or [findings[i].get("tool")])}):
                 by_tool_tp[t] += 1
         if hits:
             matched_total += len(hits)
@@ -213,6 +243,7 @@ def score(summary: dict, expected: dict) -> dict:
     total = len(findings)
     return {
         "schema": SCHEMA_VERSION,
+        "layer": layer,
         "cases": len(cases) - len(not_assessed),
         "not_assessed": not_assessed,
         "findings": total,
@@ -267,10 +298,11 @@ def resources(summary: dict, scans_dir: Path | None) -> dict:
     }
 
 
-def score_results(results: Path, expected_path: Path) -> dict:
+def score_results(results: Path, expected_path: Path,
+                  layer: str | None = None) -> dict:
     summary = load_summary(results)
     summary_path = find_summary(results)
-    out = score(summary, load_expected(expected_path))
+    out = score(summary, load_expected(expected_path), layer)
     out["resources"] = resources(summary, summary_path.parent)
     out["scanner_versions"] = summary.get("scanner_versions") or {}
     out["source"] = {"results": str(summary_path), "expected": str(expected_path),
@@ -316,7 +348,8 @@ def combine(per_app: dict[str, dict]) -> dict:
     }
 
 
-def run_corpus(corpus: Path, out_dir: Path, scan_one, log=print) -> dict:
+def run_corpus(corpus: Path, out_dir: Path, scan_one, log=print,
+               layer: str | None = None) -> dict:
     """Scan every fixture app with `scan_one(app_dir, app_out_dir)` and score
     it. `scan_one` is injected so tests can replay recorded output."""
     started = time.monotonic()
@@ -326,10 +359,11 @@ def run_corpus(corpus: Path, out_dir: Path, scan_one, log=print) -> dict:
         app_out = out_dir / app.name
         t0 = time.monotonic()
         scan_one(app, app_out)
-        res = score_results(app_out, app / "expected.json")
+        res = score_results(app_out, app / "expected.json", layer)
         res["wall_seconds"] = round(time.monotonic() - t0, 2)
         per_app[app.name] = res
-    return {"schema": SCHEMA_VERSION,
+    layers = {r["layer"] for r in per_app.values()}
+    return {"schema": SCHEMA_VERSION, "layer": layers.pop() if len(layers) == 1 else "mixed",
             "wall_seconds": round(time.monotonic() - started, 2),
             "overall": combine(per_app), "apps": per_app}
 
@@ -390,6 +424,8 @@ def _secs(v) -> str:
 def to_markdown(result: dict) -> str:
     o = overall_of(result)
     lines = ["# Jarvis benchmark", "",
+             f"Scored layer: **{result.get('layer', 'raw')}** "
+             "(raw = scanner output as reported; issues = after merging)", "",
              "| Metric | Value |", "|:--|--:|",
              f"| Cases | {o.get('cases', result.get('cases'))} |",
              f"| True positives | {o['tp']} |",

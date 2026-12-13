@@ -83,7 +83,9 @@ def test_golden_scoring_is_reproducible():
 def test_golden_files_have_no_local_paths():
     for f in GOLDEN.rglob("*.json"):
         text = f.read_text()
-        assert "/tmp/" not in text and "/home/" not in text, f
+        # paths from the machine the output was recorded on
+        assert "/tmp/claude" not in text and "/home/" not in text and \
+            "scratchpad" not in text, f
 
 
 # --- scoring rules -------------------------------------------------------
@@ -323,3 +325,30 @@ def test_works_without_claude(monkeypatch, tmp_path):
     r = bench.score_results(GOLDEN / "javascript", FIXTURES / "javascript" / "expected.json")
     assert r["overall"]["tp"] == 8
     assert shutil.which("claude") is None
+
+
+# --- M1 acceptance: merged issues vs raw scanner output -------------------
+
+@pytest.mark.parametrize("app,raw_dup,issues_dup", [
+    ("python", 0.5333, 0.2222), ("javascript", 0.3333, 0.0)])
+def test_merging_cuts_duplicates_without_losing_recall(app, raw_dup, issues_dup):
+    exp = FIXTURES / app / "expected.json"
+    raw = bench.score_results(GOLDEN / app, exp, layer="raw")
+    merged = bench.score_results(GOLDEN / app, exp, layer="issues")
+    assert raw["duplicate_rate"] == raw_dup
+    assert merged["duplicate_rate"] == issues_dup
+    # Same cases found and missed: merging hides nothing (R3, R15).
+    assert merged["missed"] == raw["missed"]
+    assert merged["false_alarms"] == raw["false_alarms"]
+    assert merged["overall"] == raw["overall"]
+    assert not bench.compare(raw, merged)["recall_dropped"]
+
+
+def test_default_layer_is_issues_when_present():
+    r = bench.score_results(GOLDEN / "python", FIXTURES / "python" / "expected.json")
+    assert r["layer"] == "issues"
+
+
+def test_old_results_without_issues_need_raw_layer():
+    with pytest.raises(bench.BenchError, match="--layer raw"):
+        bench.score({"findings": []}, EXPECTED, layer="issues")

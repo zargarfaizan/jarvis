@@ -31,6 +31,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from jarvis.config import AISettings
+from jarvis.errors import JarvisError
+from jarvis.redact import redact
 from jarvis.scanners import Finding
 
 API_KEY_ENV = "ANTHROPIC_API_KEY"
@@ -64,7 +66,7 @@ Leave this tag empty if no safe fix fits in the excerpt.
 </patch>"""
 
 
-class AIError(RuntimeError):
+class AIError(JarvisError):
     pass
 
 
@@ -120,14 +122,15 @@ def excerpt(root: Path, f: Finding, context: int) -> str:
     lo = max(1, f.line - context)
     hi = min(len(lines), f.line + context)
     width = len(str(hi))
-    return "\n".join(f"{n:>{width}} | {lines[n - 1]}" for n in range(lo, hi + 1))
+    return redact("\n".join(f"{n:>{width}} | {lines[n - 1]}"
+                             for n in range(lo, hi + 1)))
 
 
 def build_prompt(root: Path, f: Finding, context: int) -> str:
     return (
         f"File: {f.path}\n"
         f"Finding: {f.rule} ({f.tool}), severity {f.severity}, line {f.line}\n"
-        f"Scanner message: {' '.join(f.message.split())}\n\n"
+        f"Scanner message: {redact(' '.join(f.message.split()))}\n\n"
         f"Numbered excerpt (line number | code):\n"
         f"<code>\n{excerpt(root, f, context)}\n</code>")
 
@@ -193,7 +196,9 @@ def suggest(root: Path, findings: list[Finding], settings: AISettings,
     call = call or call_api
     api_key = os.environ.get(API_KEY_ENV, "")
     if not api_key:
-        raise AIError(f"--ai-fix needs an API key in {API_KEY_ENV}")
+        raise AIError(f"--ai-fix needs an API key in {API_KEY_ENV}",
+                      "this is the optional paid path; leave out --ai-fix to "
+                      "scan without it")
     root = root.resolve()
     send, skipped = eligible(root, findings, limit or settings.max_findings)
     if not send:

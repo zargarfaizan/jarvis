@@ -11,11 +11,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from jarvis.errors import JarvisError
+
 API = "https://api.github.com"
 REPO_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
 
 
-class GitHubError(RuntimeError):
+class GitHubError(JarvisError):
     pass
 
 
@@ -68,11 +70,13 @@ class GitHub:
             if e.code == 404:
                 return None, ""
             if e.code in (403, 429):
-                raise GitHubError("GitHub rate limit or permission error "
-                                  "(set GITHUB_TOKEN to raise the limit)") from e
+                raise GitHubError("GitHub rate limit or permission error",
+                                  "set GITHUB_TOKEN (or run `gh auth login`) to "
+                                  "raise the limit to 5,000 requests/hour") from e
             raise GitHubError(f"GitHub API error {e.code} for {url}") from e
         except urllib.error.URLError as e:
-            raise GitHubError(f"cannot reach GitHub: {e.reason}") from e
+            raise GitHubError(f"cannot reach GitHub: {e.reason}",
+                              "check your internet connection or proxy") from e
 
     def get_json(self, path: str, params: dict | None = None):
         url = API + path

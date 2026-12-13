@@ -27,7 +27,9 @@ from pathlib import Path
 
 from jarvis import sandbox, scanners
 from jarvis.config import Settings
+from jarvis.errors import JarvisError
 from jarvis.pipeline import ScanReport, run_scanners
+from jarvis.redact import redact
 
 # How strict the gate is. Each level fails on that rank or anything worse
 # (see scanners.SEVERITY_ORDER: 0 critical, 1 high, 2 medium/dependency, 3 low).
@@ -39,14 +41,15 @@ EXIT_GATE_FAILED = 4
 SARIF_LEVEL = {0: "error", 1: "error", 2: "warning", 3: "note"}
 
 
-class AuditError(RuntimeError):
+class AuditError(JarvisError):
     pass
 
 
 def resolve_root(path: Path) -> Path:
     root = path.resolve()
     if not root.is_dir():
-        raise AuditError(f"{path} is not a folder")
+        raise AuditError(f"{path} is not a folder",
+                         "pass the folder that holds your project's code")
     return root
 
 
@@ -96,8 +99,8 @@ def audit(path: Path, settings: Settings, out_dir: Path,
     runtime = sandbox.detect_runtime(settings.sandbox.runtime)
     if not sandbox.image_exists(runtime, settings.sandbox.image):
         raise sandbox.SandboxError(
-            f"scanner image {settings.sandbox.image} not found; "
-            "run `jarvis setup` first")
+            f"scanner image {settings.sandbox.image} not found",
+            "run `jarvis setup` first (once; takes a few minutes)")
 
     log(f"[1/3] auditing {root} (local checkout, no scope check, no clone)")
     if changed is not None:
@@ -164,7 +167,7 @@ def write_report(path: Path, report: ScanReport,
     for f in findings[:top]:
         mark = "BLOCKING " if f in blocked else ""
         where = f"{f.path}:{f.line}" if f.line else f.path
-        msg = " ".join(f.message.split())[:200]
+        msg = redact(" ".join(f.message.split()))[:200]
         lines.append(f"- {mark}**{f.severity}** `{f.rule}` ({f.tool}) "
                      f"at `{where}`: {msg}")
         if f.fix:
@@ -190,7 +193,7 @@ def _ai_line(a) -> str:
         return f"  - AI fix: not available ({a.error})"
     status = ("patch in `ai-fix.patch`" if a.applies else
               "patch below needs a manual edit" if a.patch else "no patch")
-    expl = " ".join(a.explanation.split())
+    expl = redact(" ".join(a.explanation.split()))
     return f"  - AI fix ({a.verdict or 'no verdict'}, {status}): {expl}"
 
 
@@ -201,7 +204,7 @@ def _ai_section(manual, skipped) -> list[str]:
     for a in manual:
         f = a.finding
         out += ["", f"### `{f.path}:{f.line}` {f.rule} (did not apply cleanly)",
-                "", "```diff", a.patch.rstrip("\n"), "```"]
+                "", "```diff", redact(a.patch.rstrip("\n")), "```"]
     if skipped:
         out += ["", "Not sent to the model:", ""]
         for f, reason in skipped:
@@ -227,7 +230,7 @@ def to_sarif(findings: list[scanners.Finding]) -> dict:
             results.append({
                 "ruleId": f.rule,
                 "level": SARIF_LEVEL.get(rank_of(f), "note"),
-                "message": {"text": (f.message or f.rule) +
+                "message": {"text": redact(f.message or f.rule) +
                             (f"\n\nSuggested fix: {f.fix}" if f.fix else "")},
                 "locations": [loc],
             })

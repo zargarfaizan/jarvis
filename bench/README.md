@@ -35,6 +35,21 @@ To score results you already have, without scanning:
 jarvis bench score path/to/.jarvis bench/fixtures/python/expected.json
 ```
 
+## Layers
+
+The same run can be scored at different stages, so each step's effect is
+visible on its own:
+
+| Layer | What is scored |
+|:--|:--|
+| `raw` | every scanner observation, as reported |
+| `issues` (default) | after normalization and merging into issues |
+| `reviewed` (M4) | after AI review labels, scored separately from scanner-only results |
+
+```bash
+jarvis bench score .jarvis bench/fixtures/python/expected.json --layer raw
+```
+
 ## What the numbers mean
 
 Scoring is per labeled case, because that's what a reviewer cares about.
@@ -75,6 +90,13 @@ need a real run because the recording environment had no network.
 | Python | 16 | 5 | 1 | 9 | 76.2% | 94.1% | 53.3% |
 | JavaScript / TypeScript | 8 | 2 | 4 | 7 | 80.0% | 66.7% | 33.3% |
 | Both | 24 | 7 | 5 | 16 | 77.4% | 82.8% | |
+
+After merging (layer `issues`), on the same recorded output: Python's
+duplicate rate drops from 53.3% to 22.2% and JavaScript's from 33.3% to 0%,
+with every case outcome unchanged. The remaining Python duplicates are
+different weakness families on the same case (for example Bandit maps
+`eval` to CWE-78 rather than CWE-95), which the merge rule deliberately
+does not paper over.
 
 What the baseline says:
 - **Python duplicates are high**: Semgrep and Bandit often flag the same
