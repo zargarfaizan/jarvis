@@ -350,7 +350,7 @@ def scanner_coverage(summary: dict) -> list[dict]:
 
 
 def incomplete(coverage: list[dict]) -> list[dict]:
-    return [c for c in coverage if c["status"] in ("failed", "timed out")]
+    return [c for c in coverage if c["status"] in ("failed", "timed out", "skipped")]
 
 
 def score_results(results: Path, expected_path: Path,
@@ -498,7 +498,7 @@ def save_history(entry: dict, history_dir: Path) -> Path:
 
 def load_history(history_dir: Path, dataset: str | None = None,
                  cache: str | None = None, layer: str | None = None,
-                 source: str | None = None) -> list[dict]:
+                 source: str | None = None, complete: bool | None = None) -> list[dict]:
     entries = []
     for p in sorted(Path(history_dir).glob("*.json")):
         try:
@@ -508,7 +508,8 @@ def load_history(history_dir: Path, dataset: str | None = None,
         if (dataset and e.get("dataset") != dataset) or \
                 (cache and e.get("cache") != cache) or \
                 (layer and e.get("layer") != layer) or \
-                (source and e.get("source", "live") != source):
+                (source and e.get("source", "live") != source) or \
+                (complete is not None and bool(e.get("complete")) != complete):
             continue
         e["_file"] = p.name
         entries.append(e)
